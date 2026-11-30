@@ -849,7 +849,8 @@ async function fetchJsonUniversal(url, timeoutMs = 4200) {
 }
 
 // ---------- CACHÉ LOCAL DE DEFINICIONES ONLINE ----------
-const CACHE_DEF_KEY = 'encadenadas_def_cache_v1';
+const CACHE_DEF_KEY = 'encadenadas_def_cache_v2';
+try { localStorage.removeItem('encadenadas_def_cache_v1'); } catch (e) {}
 let cacheDefiniciones = {};
 try {
   const rawCache = localStorage.getItem(CACHE_DEF_KEY);
@@ -957,23 +958,56 @@ function lanzarConfeti() {
 }
 
 // ---------- Pronunciación natural de sílabas (sin deletreo ni "acento agudo") ----------
+const MAPA_ACENTO_VOCAL = { 'a': 'á', 'e': 'é', 'i': 'í', 'o': 'ó', 'u': 'ú' };
+
+function acentuarSilabaEspanola(sil) {
+  if (!sil || sil.length < 2) return sil;
+  const indicesVocal = [];
+  for (let i = 0; i < sil.length; i++) {
+    const c = sil[i];
+    if (!'aeiou'.includes(c)) continue;
+    const prev = i > 0 ? sil[i - 1] : '';
+    const next = i + 1 < sil.length ? sil[i + 1] : '';
+    if (c === 'u' && (prev === 'q' || prev === 'g') && (next === 'e' || next === 'i')) continue;
+    indicesVocal.push(i);
+  }
+  if (indicesVocal.length === 0) return sil;
+  let idxObjetivo = indicesVocal.find(idx => 'aeo'.includes(sil[idx]));
+  if (idxObjetivo === undefined) idxObjetivo = indicesVocal[indicesVocal.length - 1];
+  return sil.slice(0, idxObjetivo) + (MAPA_ACENTO_VOCAL[sil[idxObjetivo]] || sil[idxObjetivo]) + sil.slice(idxObjetivo + 1);
+}
+
 const FONETICA_SILABAS_VOZ = {
-  'to': 'tó',
-  'cil': 'zil', 'cel': 'zel', 'cir': 'zir', 'cer': 'zer',
-  'cis': 'zis', 'ces': 'zes', 'cin': 'zin', 'cen': 'zen',
-  'ci': 'zi'
+  'ce': 'ce', 'y': 'i', 'go': 'gó', 'do': 'dó', 'to': 'tó', 'so': 'só',
+  'bo': 'bó', 'be': 'bé', 'bi': 'bí', 'hi': 'i', 'ho': 'o', 'in': 'ín',
+  'on': 'ón', 'id': 'íd', 'ci': 'zí', 'cil': 'zíl', 'cel': 'zél', 'cir': 'zír',
+  'cer': 'zér', 'cis': 'zís', 'ces': 'zés', 'cin': 'zín', 'cen': 'zén'
 };
 
 function silabaParaVoz(silaba) {
-  let s = SinTildes((silaba || "").toLowerCase().trim());
+  let s = (silaba || "").toLowerCase().trim().replace(/[áéíóú]/g, c => MAPA_TILDES[c]);
   if (!s) return "";
   s = s.replace(/^rr/, 'r');
   if (FONETICA_SILABAS_VOZ[s]) return FONETICA_SILABAS_VOZ[s];
-  if (s !== 'ce') {
-    s = s.replace(/^ce/, 'ze').replace(/^ci/, 'zi');
-  }
+  s = s.replace(/^h([aeiouü])/, '$1');
+  s = s.replace(/([aeiou])y$/, '$1i');
+  if (s !== 'ce') s = s.replace(/^ce/, 'ze').replace(/^ci/, 'zi');
   s = s.replace(/^ge/, 'je').replace(/^gi/, 'ji');
-  return s;
+  return acentuarSilabaEspanola(s);
+}
+
+const FONETICA_PALABRAS_VOZ = {
+  'go': 'gó', 'do': 'dó', 'so': 'só', 'to': 'tó', 'be': 'bé', 'bi': 'bí',
+  'pie': 'pié', 'red': 'réd', 'set': 'sét', 'bit': 'bít', 'top': 'tóp',
+  'pop': 'póp', 'bus': 'bús', 'bar': 'bár', 'can': 'cán', 'fan': 'fán',
+  'bot': 'bót', 'web': 'güéb', 'club': 'clúb', 'golf': 'gólf', 'surf': 'súrf',
+  'test': 'tést', 'chat': 'chát', 'chip': 'chíp', 'clip': 'clíp', 'ring': 'ríng',
+  'blog': 'blóg', 'rock': 'rók', 'jazz': 'yáz', 'zoom': 'zúm'
+};
+
+function palabraParaVoz(palabra) {
+  const p = (palabra || "").toLowerCase().trim();
+  return FONETICA_PALABRAS_VOZ[p] || p;
 }
 
 function actualizarMarcadoresUI() {
@@ -1768,7 +1802,39 @@ const DICCIONARIO_BASICO_INTEGRADO = {
   "zumo": "Líquido natural que se extrae al exprimir frutas."
 };
 
-let diccionarioBasico = { ...DICCIONARIO_BASICO_INTEGRADO };
+const DICCIONARIO_BASICO_EXTRAS = {
+  "ponche": "Bebida que se prepara mezclando licor, agua o té, azúcar y limón u otras frutas.",
+  "chelín": "Antigua moneda británica y unidad monetaria de varios países de África oriental.",
+  "tapiz": "Paño grande tejido con figuras decorativas que se cuelga en las paredes.",
+  "tarro": "Recipiente cilíndrico de vidrio o barro con tapa para guardar alimentos.",
+  "pizcar": "Pellizcar o coger una porción muy pequeña de algo.",
+  "jalón": "Señal clavada en el terreno para marcar puntos o hito destacado.",
+  "nomenclatura": "Conjunto de voces técnicas propias de una ciencia, arte o disciplina.",
+  "gol": "Tanto que se marca al introducir el balón en la portería contraria.",
+  "gordo": "Que tiene abundante grasa corporal o gran grosor.",
+  "gorro": "Prenda ajustada de tela o punto para cubrir y abrigar la cabeza.",
+  "gozo": "Sentimiento vivo de alegría, placer o satisfacción.",
+  "gobierno": "Conjunto de personas y órganos que dirigen un país o territorio.",
+  "botica": "Farmacia o establecimiento donde se preparan y venden medicamentos.",
+  "botín": "Calzado que cubre el tobillo o bienes obtenidos en un saqueo.",
+  "bodega": "Lugar subterráneo donde se guarda y cría el vino, o despensa.",
+  "bolso": "Accesorio con asas o correa para llevar objetos personales.",
+  "bomba": "Máquina para impulsar líquidos o artefacto explosivo.",
+  "borde": "Extremo u orilla exterior de una superficie u objeto.",
+  "calma": "Estado de tranquilidad, paz y ausencia de agitación o viento.",
+  "carpeta": "Cubierta doblada que sirve para guardar y ordenar papeles.",
+  "carretera": "Vía pública asfaltada para la circulación de vehículos.",
+  "lino": "Planta textil con cuyas fibras se fabrican telas frescas y resistentes.",
+  "lince": "Felino salvaje de vista muy aguda y orejas con pinceles de pelo.",
+  "límite": "Línea real o imaginaria que separa dos terrenos o marca un final.",
+  "calor": "Sensación de temperatura elevada o energía térmica.",
+  "hierba": "Planta pequeña de tallo tierno y verde que crece en el suelo.",
+  "invierno": "Estación más fría del año, entre el otoño y la primavera.",
+  "otoño": "Estación del año entre el verano y el invierno.",
+  "primavera": "Estación del año entre el invierno y el verano en la que florecen las plantas."
+};
+
+let diccionarioBasico = { ...DICCIONARIO_BASICO_INTEGRADO, ...DICCIONARIO_BASICO_EXTRAS };
 let arrayBasico = Object.keys(diccionarioBasico);
 let mapSinTildesBasico = new Map();
 let basicoExternoIntentado = false;
@@ -1800,7 +1866,7 @@ async function cargarDiccionarioBasico() {
       if (res.ok) {
         const data = await res.json();
         if (data && typeof data === 'object') {
-          indexarBasico({ ...DICCIONARIO_BASICO_INTEGRADO, ...data });
+          indexarBasico({ ...DICCIONARIO_BASICO_INTEGRADO, ...DICCIONARIO_BASICO_EXTRAS, ...data });
         }
       }
     } catch (e) {}
@@ -1934,101 +2000,154 @@ function cumpleInicioSegunDificultad(palabra, silabaObjNorm, silabasPrecalculada
   return sils.length > 0 && normalizarSilaba(sils[0]) === silabaObjNorm;
 }
 
-// ---------- RESUMIDOR DE DEFINICIONES REALES ----------
+// ---------- RESUMIDOR ESTRICTO Y FILTRO ESPAÑOL ESTÁNDAR ----------
+const REGEX_LATAM_ESTRICTO = /(?:\b(?:América|Antillas|Argentina|Bolivia|Chile|Colombia|Costa Rica|Cuba|Ecuador|El Salvador|Guatemala|Honduras|México|Méjico|Nicaragua|Panamá|Paraguay|Perú|Puerto Rico|República Dominicana|Río de la Plata|Rioplatense|Uruguay|Venezuela|Centroamérica|Sudamérica|Suramérica|Hispanoamérica|Cono Sur|lunfardo|mexicanismo|argentinismo|colombianismo|venezolanismo|peruanismo|chilenismo)\b|\b(?:Am|Amér|Ant|Arg|Bol|Col|C\.\s*Rica|Ec|El Salv|Guat|Hond|Méx|Mej|Nic|Pan|Par|P\.\s*Rico|R\.\s*Dom|Ur|Ven)\.)/i;
+const REGEX_OBSOLETO = /(?:\b(?:desusado|anticuado|en desuso|poco usado|arcaico|obsoleto)\b|\b(?:desus|p\.\s*us|ant)\.)/i;
+const REGEX_WIKI_NOMBRE_PROPIO = /\b(?:municipio|ciudad|localidad|capital|provincia|comunidad autónoma|región|país|estado|departamento|comarca|barrio|río|montaña|isla|cantante|actor|actriz|futbolista|deportista|político|política|escritor|escritora|pintor|músico|empresario|empresa|compañía|película|álbum|canción|serie de televisión|videojuego|personaje|apellido|nombre propio|club de fútbol|equipo de fútbol|universidad|organización|partido político)\b/i;
+
+function esRegionalismoLatam(texto) {
+  return Boolean(texto) && REGEX_LATAM_ESTRICTO.test(String(texto));
+}
+
+function esSinonimoValido(cand, terminoOriginal) {
+  const w = (cand || "").toLowerCase().trim();
+  if (!w || !SINONIMO_LIMPIO.test(w)) return false;
+  const wSin = SinTildes(w);
+  const tSin = SinTildes(terminoOriginal);
+  if (wSin === tSin) return false;
+  if (wSin === tSin + 's' || wSin === tSin + 'es' || tSin === wSin + 's' || tSin === wSin + 'es') return false;
+  return true;
+}
+
+function decodificarEntidadesHtml(str) {
+  if (!str) return "";
+  return String(str)
+    .replace(/&nbsp;|&#160;|&#xa0;/gi, ' ')
+    .replace(/&quot;|&#34;|&laquo;|&raquo;/gi, '"')
+    .replace(/&apos;|&#39;/gi, "'")
+    .replace(/&mdash;|&ndash;|&#8212;|&#8211;/gi, ' - ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&#(\d+);/g, (_, n) => {
+      const code = parseInt(n, 10);
+      return (code >= 32 && code <= 255) ? String.fromCharCode(code) : ' ';
+    })
+    .replace(/&[a-z0-9#]+;/gi, ' ');
+}
+
 function resumirDefinicion(texto) {
   if (!texto) return "";
-  let s = String(texto)
+  let s = decodificarEntidadesHtml(texto)
     .replace(/<ref[^>]*>[\s\S]*?<\/ref>/gi, '')
     .replace(/<ref[^>]*\/>/gi, '')
-    .replace(/\{\{(?:plm|ucf|l\+|l)\|es\|([^}|]+)(?:\|[^}]*)?\}\}/gi, '$1')
+    .replace(/\{\{(?:plm|ucf|l\+|l|enlace)\|es\|([^}|]+)(?:\|[^}]*)?\}\}/gi, '$1')
     .replace(/\{\{(?:plm|ucf)\|([^}|]+)(?:\|[^}]*)?\}\}/gi, '$1')
-    .replace(/\{\{glosa\|([^}|]+)\}\}/gi, '$1')
-    .replace(/\{\{[^{}]*\}\}/g, '')
-    .replace(/\{\{[^{}]*\}\}/g, '')
+    .replace(/\{\{glosa\|([^}|]+)\}\}/gi, '$1');
+
+  for (let pass = 0; pass < 4; pass++) {
+    const next = s.replace(/\{\{[^{}]*\}\}/g, ' ');
+    if (next === s) break;
+    s = next;
+  }
+
+  s = s
     .replace(/\[\[([^\]|]+\|)?([^\]]+)\]\]/g, '$2')
-    .replace(/<[^>]+>/g, '')
+    .replace(/<[^>]+>/g, ' ')
     .replace(/'''|''/g, '')
-    .replace(/\[[^\]]*\]/g, '')
-    .replace(/\([^)]{3,40}\)/g, '')
-    .replace(/^(?:m\.|f\.|adj\.|tr\.|intr\.|prnl\.|adv\.|p\. us\.|desus\.|coloq\.|fig\.|U\. t\. c\. s\.|U\. m\. c\. s\.)\s*/gi, '')
-    .replace(/^[\s:;.,-–—•*#0-9]+/, '')
+    .replace(/\[[^\]]*\]/g, ' ');
+
+  for (let pass = 0; pass < 2; pass++) {
+    s = s.replace(/\([^()]{1,120}\)/g, ' ');
+  }
+
+  s = s
+    .replace(/^[\s:;.,\-–—•*#0-9()]+/, '')
+    .replace(/^(?:(?:m\.|f\.|s\.|adj\.|tr\.|intr\.|prnl\.|adv\.|prep\.|conj\.|interj\.|loc\.|pl\.|sing\.|p\.\s*us\.|desus\.|coloq\.|fig\.|vulg\.|rur\.|ant\.|Esp\.|U\.\s*t\.\s*c\.\s*[a-z]+\.|U\.\s*m\.\s*c\.\s*[a-z]+\.|y)\s*)+/gi, '')
+    .replace(/^[\s:;.,\-–—•*#0-9()"'«»]+/, '')
     .replace(/\s+/g, ' ')
     .trim();
 
-  if (!s || s.length < 7) return "";
-  if (/↑|DEX online|Diccionario de la lengua española|Consultado el|http/i.test(s)) return "";
+  if (!s || s.length < 12) return "";
+  if (/[{}\[\]<>]|↑|DEX online|Diccionario de la lengua española|Consultado el|http|www\.|ISBN|ISSN/i.test(s)) return "";
+  if (/^(?:V\.|Véase|Ver\s|Forma\s+del?|Femenino\s+de|Masculino\s+de|Plural\s+de|Singular\s+de|Participio\s+de|Gerundio\s+de|Infinitivo\s+de|Diminutivo\s+de|Aumentativo\s+de|Superlativo\s+de|Variante\s+de|Grafía|Sinónimo\s+de|Antónimo\s+de|Igual\s+que|Lo\s+mismo\s+que|Primera\s+persona|Segunda\s+persona|Tercera\s+persona|Presente\s+de|Pretérito\s+de|Futuro\s+de|Imperativo\s+de|Subjuntivo\s+de|que\s+no\s+debe|que\s+se\s+refiere|puede\s+referirse)/i.test(s)) {
+    return "";
+  }
 
   let frase = s.split(/(?:\.\s+|;\s+)/)[0].trim();
-  const palabras = frase.split(/\s+/).filter(Boolean);
-  if (palabras.length > 16) {
-    frase = palabras.slice(0, 16).join(' ').replace(/[,;:\-–—]+$/, '');
+  if (frase.length < 14 && s.includes(';')) {
+    frase = s.split(/\.\s+/)[0].trim();
   }
-  if (frase.length < 7) return "";
+  const palabras = frase.split(/\s+/).filter(Boolean);
+  if (palabras.length > 22) {
+    frase = palabras.slice(0, 22).join(' ').replace(/[,;:\-–—]+$/, '');
+  }
+
+  const palabrasReales = frase.match(/[a-záéíóúüñ]{2,}/gi) || [];
+  if (frase.length < 12 || palabrasReales.length < 3) return "";
+
+  const tokensNumericos = frase.match(/\b\d+\b/g) || [];
+  if (tokensNumericos.length >= 2 && palabrasReales.length < 6) return "";
+
   frase = frase.charAt(0).toUpperCase() + frase.slice(1);
   return frase.endsWith('.') ? frase : (frase + '.');
 }
 
-// ---------- NIVEL 2: RAE-API.COM ----------
+// ---------- NIVEL 2: RAE-API.COM (ESPAÑOL ESTÁNDAR PRIORITARIO) ----------
 function extraerMejorAcepcionRae(jsonData, terminoOriginal) {
   if (!jsonData || !jsonData.ok || !jsonData.data) return null;
   const meanings = Array.isArray(jsonData.data.meanings) ? jsonData.data.meanings : [];
-  const tSin = SinTildes(terminoOriginal);
-  let mejorDef = "";
+  const candidatasDef = [];
   const syns = [];
 
-  const sensesOrdenados = [];
   for (const m of meanings) {
-    if (Array.isArray(m.senses)) {
-      for (const sense of m.senses) sensesOrdenados.push(sense);
-    }
-  }
-  sensesOrdenados.sort((a, b) => {
-    const score = (x) => (x && x.usage === 'common') ? 0 : (x && (x.usage === 'obsolete' || x.usage === 'rare')) ? 2 : 1;
-    return score(a) - score(b);
-  });
+    if (!Array.isArray(m.senses)) continue;
+    for (const sense of m.senses) {
+      const rawText = (sense.raw || "") + " " + (sense.description || "");
+      if (esRegionalismoLatam(rawText)) continue;
 
-  for (const sense of sensesOrdenados) {
-    if (!mejorDef) {
-      const desc = sense.description || sense.raw || "";
-      const resumida = resumirDefinicion(desc);
-      if (resumida && !/^(V\.|Véase|Forma del|Femenino de|Plural de)/i.test(resumida)) {
-        mejorDef = resumida;
+      const esObs = (sense.usage === 'obsolete' || sense.usage === 'rare' || sense.usage === 'outdated') || REGEX_OBSOLETO.test(rawText);
+      const resumida = resumirDefinicion(sense.description || sense.raw || "");
+      if (resumida) {
+        let score = 10;
+        if (sense.usage === 'common') score -= 8;
+        if (/\bEsp\./.test(rawText)) score -= 4;
+        if (esObs) score += 35;
+        candidatasDef.push({ def: resumida, score });
       }
-    }
-    if (Array.isArray(sense.synonyms)) {
-      for (const s of sense.synonyms) {
-        const w = (typeof s === 'string' ? s : (s && s.word) || '').toLowerCase().trim();
-        if (w && SINONIMO_LIMPIO.test(w) && SinTildes(w) !== tSin && !syns.includes(w)) {
-          syns.push(w);
+
+      if (!esObs && Array.isArray(sense.synonyms)) {
+        for (const s of sense.synonyms) {
+          const w = (typeof s === 'string' ? s : (s && s.word) || '').toLowerCase().trim();
+          if (esSinonimoValido(w, terminoOriginal) && !syns.includes(w)) syns.push(w);
         }
       }
     }
   }
 
+  candidatasDef.sort((a, b) => a.score - b.score);
   return {
     palabra: (jsonData.data.word || terminoOriginal).toLowerCase(),
-    definicion: mejorDef,
+    definicion: candidatasDef.length > 0 ? candidatasDef[0].def : "",
     sinonimos: syns.slice(0, 4)
   };
 }
 
 async function consultarRaeDirecto(termino) {
   const url = 'https://rae-api.com/api/words/' + encodeURIComponent(termino);
-  const res = await fetchJsonUniversal(url, 3800);
+  const res = await fetchJsonUniversal(url, 4800);
   if (!res.data) return { encontrado: false, info: null, suggestions: [] };
 
   if (res.ok && res.data.ok && res.data.data) {
-    const info = extraerMejorAcepcionRae(res.data, termino);
-    return { encontrado: true, info, suggestions: [] };
+    return { encontrado: true, info: extraerMejorAcepcionRae(res.data, termino), suggestions: [] };
   }
-
   const sugs = Array.isArray(res.data.suggestions) ? res.data.suggestions : [];
   return { encontrado: false, info: null, suggestions: sugs };
 }
 
 async function buscarLemaEnRaeSearch(termino) {
   const url = 'https://rae-api.com/api/search?q=' + encodeURIComponent(termino);
-  const res = await fetchJsonUniversal(url, 3200);
+  const res = await fetchJsonUniversal(url, 3800);
   if (!res.ok || !res.data) return "";
 
   const lista = Array.isArray(res.data.data) ? res.data.data : (Array.isArray(res.data) ? res.data : []);
@@ -2077,10 +2196,10 @@ async function consultarRaeApiCompleto(p) {
   return null;
 }
 
-// ---------- NIVEL 3: WIKCIONARIO ES + WIKIPEDIA ES ----------
+// ---------- NIVEL 3: WIKCIONARIO ES + WIKIPEDIA ES (SIN NOMBRES PROPIOS NI LATAM) ----------
 async function obtenerSeccionEspanolWikcionario(termino) {
   const url = 'https://es.wiktionary.org/w/api.php?action=query&prop=revisions&rvprop=content&rvslots=main&titles=' + encodeURIComponent(termino) + '&format=json&origin=*';
-  const res = await fetchJsonUniversal(url, 3400);
+  const res = await fetchJsonUniversal(url, 4500);
   if (!res.ok || !res.data || !res.data.query || !res.data.query.pages) return null;
 
   const page = Object.values(res.data.query.pages)[0];
@@ -2092,8 +2211,7 @@ async function obtenerSeccionEspanolWikcionario(termino) {
 
   const matchEs = raw.match(/==\s*\{\{lengua\|es\}\}\s*==/i);
   if (!matchEs) return null;
-  const inicioEs = matchEs.index + matchEs[0].length;
-  const resto = raw.slice(inicioEs);
+  const resto = raw.slice(matchEs.index + matchEs[0].length);
   const sigLengua = resto.search(/==\s*\{\{lengua\|/i);
   return {
     titulo: (page.title || termino).toLowerCase(),
@@ -2104,17 +2222,16 @@ async function obtenerSeccionEspanolWikcionario(termino) {
 function extraerSinonimosDeSeccionEs(termino, seccionEs) {
   if (!seccionEs) return [];
   const encontrados = [];
-  const tSin = SinTildes(termino);
   const agregarSin = (cand) => {
     const w = (cand || "").toLowerCase().replace(/\[\[|\]\]|'''|''/g, '').trim();
-    if (!w || !SINONIMO_LIMPIO.test(w)) return;
-    if (SinTildes(w) === tSin) return;
+    if (!esSinonimoValido(w, termino)) return;
     if (!encontrados.includes(w)) encontrados.push(w);
   };
 
   const regexTpl = /\{\{sin[óo]nimos?\|([^}]+)\}\}/gi;
   let m;
   while ((m = regexTpl.exec(seccionEs)) !== null) {
+    if (esRegionalismoLatam(m[1])) continue;
     for (const parte of m[1].split('|')) {
       if (parte.includes('=')) continue;
       const limpio = parte.trim().toLowerCase();
@@ -2126,7 +2243,7 @@ function extraerSinonimosDeSeccionEs(termino, seccionEs) {
   const regexLin = /Sin[óo]nimos?\s*:?\s*([^\n]+)/gi;
   while ((m = regexLin.exec(seccionEs)) !== null) {
     const linea = m[1];
-    if (/↑|DEX|Diccionario|http/i.test(linea)) continue;
+    if (/↑|DEX|Diccionario|http/i.test(linea) || esRegionalismoLatam(linea)) continue;
     const enlaces = linea.match(/\[\[([^\]|#]+)(?:\|[^\]]+)?\]\]/g);
     if (enlaces) {
       for (const en of enlaces) agregarSin(en.replace(/^\[\[|\]\]$/g, '').split('|')[0]);
@@ -2137,61 +2254,92 @@ function extraerSinonimosDeSeccionEs(termino, seccionEs) {
 
 function extraerDefinicionDeSeccionEs(seccionEs) {
   if (!seccionEs) return { def: "", lemaEnlazado: "" };
-  const corte = seccionEs.search(/===+\s*(?:Referencias|Traducciones|Véase también|Enlaces externos|Información adicional)/i);
+  const corte = seccionEs.search(/===+\s*(?:Referencias|Traducciones|Véase también|Enlaces externos|Información adicional|Etimología)/i);
   const cuerpo = corte >= 0 ? seccionEs.slice(0, corte) : seccionEs;
   const lineas = cuerpo.split('\n');
   let lemaEnlazado = "";
+  const candidatas = [];
 
   for (let i = 0; i < lineas.length; i++) {
     const l = lineas[i].trim();
-    if (/^;[0-9]+/.test(l) || /^#\s+[^*:]/.test(l)) {
-      let contenido = l.replace(/^;[0-9]+[^:]*:/, '').replace(/^#\s+/, '').trim();
-      if (!contenido && i + 1 < lineas.length && lineas[i + 1].trim().startsWith(':')) {
-        contenido = lineas[i + 1].trim().replace(/^:+/, '').trim();
+    if (!(/^;[0-9]+/.test(l) || /^#\s+[^*:]/.test(l))) continue;
+
+    let bloqueRaw = l;
+    let contenido = "";
+
+    if (/^;[0-9]+/.test(l)) {
+      const sinNum = l.replace(/^;[0-9]+/, '').trim();
+      const sinPlantillas = sinNum.replace(/\{\{[^{}]*\}\}/g, '').replace(/^[:\s]+|[:\s]+$/g, '').trim();
+      if (sinPlantillas.length >= 12) {
+        contenido = sinNum.replace(/^[^:]*:\s*/, '');
+      } else {
+        for (let j = i + 1; j < Math.min(i + 5, lineas.length); j++) {
+          const sig = lineas[j].trim();
+          if (!sig.startsWith(':')) break;
+          if (/^:[\*:#]/.test(sig)) continue;
+          if (/^:\s*\{\{(?:uso|ejemplo|sin[óo]nimo|ant[óo]nimo|hip[óo]nimo|hiper[óo]nimo|relacionado)/i.test(sig)) {
+            bloqueRaw += " " + sig;
+            continue;
+          }
+          bloqueRaw += " " + sig;
+          contenido = sig.replace(/^:+/, '').trim();
+          break;
+        }
       }
-      const mForma = contenido.match(/\{\{(?:forma [^|]+|f\.[^|]+)\|([^}|]+)/i);
-      if (mForma && !lemaEnlazado) {
-        lemaEnlazado = mForma[1].trim().toLowerCase();
-        continue;
-      }
-      const limpia = resumirDefinicion(contenido);
-      if (limpia && !/^(Forma del|Femenino de|Plural de|Participio de|Gerundio de)/i.test(limpia)) {
-        return { def: limpia, lemaEnlazado };
-      }
+    } else {
+      contenido = l.replace(/^#\s+/, '').trim();
     }
+
+    if (!contenido) continue;
+
+    const mForma = contenido.match(/\{\{(?:forma [^|]+|f\.[^|]+)\|([^}|]+)/i);
+    if (mForma && !lemaEnlazado) {
+      lemaEnlazado = mForma[1].trim().toLowerCase();
+      continue;
+    }
+
+    if (esRegionalismoLatam(bloqueRaw)) continue;
+
+    const limpia = resumirDefinicion(contenido);
+    if (!limpia) continue;
+
+    let score = 10;
+    if (/\bEspaña\b|\bEsp\./i.test(bloqueRaw)) score -= 4;
+    if (REGEX_OBSOLETO.test(bloqueRaw)) score += 35;
+    candidatas.push({ def: limpia, score });
   }
-  return { def: "", lemaEnlazado };
+
+  candidatas.sort((a, b) => a.score - b.score);
+  return { def: candidatas.length > 0 ? candidatas[0].def : "", lemaEnlazado };
 }
 
 async function consultarWikipediaES(termino) {
   const url = 'https://es.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(termino);
-  const res = await fetchJsonUniversal(url, 3000);
+  const res = await fetchJsonUniversal(url, 3800);
   if (!res.ok || !res.data || res.data.type === 'disambiguation' || !res.data.extract) return "";
   if (/puede referirse a/i.test(res.data.extract)) return "";
+  if (REGEX_WIKI_NOMBRE_PROPIO.test(res.data.description || "")) return "";
+  const primeraFrase = res.data.extract.split(/\.\s+/)[0] || "";
+  if (/\bes (?:un|una) (?:municipio|ciudad|localidad|provincia|país|cantante|actor|actriz|futbolista|político|escritor|película|álbum|canción|apellido|nombre propio)\b/i.test(primeraFrase)) {
+    return "";
+  }
   return resumirDefinicion(res.data.extract);
 }
 
-// ---------- NIVEL 4: SINÓNIMOS REALES (DATAMUSE ES) ----------
-async function consultarSinonimosDatamuse(termino) {
-  const tSin = SinTildes(termino);
-  const endpoints = [
-    'https://api.datamuse.com/words?rel_syn=' + encodeURIComponent(termino) + '&v=es&max=8',
-    'https://api.datamuse.com/words?ml=' + encodeURIComponent(termino) + '&v=es&max=8'
-  ];
-  for (const url of endpoints) {
-    const res = await fetchJsonUniversal(url, 2600);
-    if (!res.ok || !Array.isArray(res.data) || res.data.length === 0) continue;
-    const lista = [];
-    for (const item of res.data) {
-      const w = (item && item.word) ? item.word.toLowerCase().trim() : "";
-      if (!w || !SINONIMO_LIMPIO.test(w)) continue;
-      if (SinTildes(w) === tSin) continue;
-      if (!lista.includes(w)) lista.push(w);
-      if (lista.length >= 4) break;
-    }
-    if (lista.length > 0) return lista;
+// ---------- NIVEL 4: SOLO SINÓNIMOS ESTRICTOS (NUNCA ml=) ----------
+async function consultarSinonimosEstrictos(termino) {
+  const url = 'https://api.datamuse.com/words?rel_syn=' + encodeURIComponent(termino) + '&v=es&max=10';
+  const res = await fetchJsonUniversal(url, 3000);
+  if (!res.ok || !Array.isArray(res.data) || res.data.length === 0) return [];
+  const lista = [];
+  for (const item of res.data) {
+    const w = (item && item.word) ? item.word.toLowerCase().trim() : "";
+    if (!esSinonimoValido(w, termino)) continue;
+    if (!buscarEnDiccionarioLocal(w)) continue;
+    if (!lista.includes(w)) lista.push(w);
+    if (lista.length >= 4) break;
   }
-  return [];
+  return lista;
 }
 
 function buscarDefinicionEnBasico(palabra) {
@@ -2220,8 +2368,12 @@ async function obtenerExplicacionPalabra(palabra) {
   const enCache = leerCacheDef(p);
   if (enCache && enCache.texto) return enCache;
 
+  const [raeInfo, wikData] = await Promise.all([
+    consultarRaeApiCompleto(p),
+    obtenerSeccionEspanolWikcionario(p)
+  ]);
+
   let sinonimosRespaldo = [];
-  const raeInfo = await consultarRaeApiCompleto(p);
   if (raeInfo) {
     if (raeInfo.definicion) {
       const resRae = { tipo: 'externo', texto: raeInfo.definicion };
@@ -2233,7 +2385,6 @@ async function obtenerExplicacionPalabra(palabra) {
     }
   }
 
-  const wikData = await obtenerSeccionEspanolWikcionario(p);
   if (wikData) {
     const { def, lemaEnlazado } = extraerDefinicionDeSeccionEs(wikData.seccion);
     if (def) {
@@ -2271,7 +2422,7 @@ async function obtenerExplicacionPalabra(palabra) {
   }
 
   if (sinonimosRespaldo.length === 0) {
-    sinonimosRespaldo = await consultarSinonimosDatamuse(p);
+    sinonimosRespaldo = await consultarSinonimosEstrictos(p);
   }
   if (sinonimosRespaldo.length > 0) {
     const resSyn = { tipo: 'sinonimos', texto: sinonimosRespaldo.join(', ') };
@@ -2622,6 +2773,31 @@ async function obtenerPalabrasCandidatasMaquina(prefijoNormalizado) {
     return comunes.length > 0 ? comunes : todas;
   }
   return [];
+}
+
+async function elegirPalabraVerificadaMaquina(prefijoNormalizado) {
+  const candidatas = await obtenerPalabrasCandidatasMaquina(prefijoNormalizado);
+  if (candidatas.length === 0) return null;
+
+  const mezcladas = [...candidatas].sort(() => Math.random() - 0.5);
+
+  for (const cand of mezcladas) {
+    const defBasica = buscarDefinicionEnBasico(cand);
+    if (defBasica) {
+      return { palabra: cand, explicacion: { tipo: 'definicion', texto: defBasica } };
+    }
+  }
+
+  const limite = Math.min(mezcladas.length, 24);
+  for (let i = 0; i < limite; i += 4) {
+    const lote = mezcladas.slice(i, i + 4);
+    const resultados = await Promise.all(
+      lote.map(async (cand) => ({ palabra: cand, explicacion: await obtenerExplicacionPalabra(cand) }))
+    );
+    const valida = resultados.find(r => r.explicacion && r.explicacion.tipo !== 'ninguno' && r.explicacion.texto);
+    if (valida) return valida;
+  }
+  return null;
 }
 
 // ---------- SILABEO ORTOGRÁFICO ESPAÑOL (AN-CLA, HOM-BRE, TO-RRE, CO-LLAR, PA-ÍS...) ----------
@@ -2983,9 +3159,9 @@ async function responderSignificadoUltimaPalabra() {
 
   let locucion = "";
   if (explicacion.tipo === 'definicion' || explicacion.tipo === 'externo') {
-    locucion = ultima + ": " + explicacion.texto + " Sigue el turno de " + actual.nombre + ", " + reglaTexto + ".";
+    locucion = palabraParaVoz(ultima) + ": " + explicacion.texto + " Sigue el turno de " + actual.nombre + ", " + reglaTexto + ".";
   } else if (explicacion.tipo === 'sinonimos') {
-    locucion = "Sinónimos de " + ultima + ": " + explicacion.texto + ". Sigue el turno de " + actual.nombre + ", " + reglaTexto + ".";
+    locucion = "Sinónimos de " + palabraParaVoz(ultima) + ": " + explicacion.texto + ". Sigue el turno de " + actual.nombre + ", " + reglaTexto + ".";
   } else {
     locucion = "No he podido obtener el significado de " + ultima + " en este momento. Sigue el turno de " + actual.nombre + ", " + reglaTexto + ".";
   }
@@ -3109,12 +3285,11 @@ async function juegaMaquina() {
   actualizarInterfazTurno("<span>🤖 Máquina pensando palabra...</span>", "bg-purple-600");
 
   const prefijo = normalizarSilaba(silabaObjetivo);
-  const candidatas = await obtenerPalabrasCandidatasMaquina(prefijo);
+  const jugada = await elegirPalabraVerificadaMaquina(prefijo);
   if (idActual !== partidaId) return;
 
-  if (candidatas.length > 0) {
-    const elegida = candidatas[Math.floor(Math.random() * candidatas.length)];
-    await window.procesarEntrada(elegida, true);
+  if (jugada && jugada.palabra) {
+    await window.procesarEntrada(jugada.palabra, true);
   } else {
     const humanos = participantes.filter(p => !p.esMaquina);
     const tituloWin = humanos.length === 1
@@ -3171,14 +3346,13 @@ async function finalizarPorFalloHumano(motivo) {
   hablar(fraseInicio, async () => {
     if (idActual !== partidaId) return;
     const prefijo = normalizarSilaba(silabaObjetivo);
-    const candidatas = await obtenerPalabrasCandidatasMaquina(prefijo);
+    const jugada = await elegirPalabraVerificadaMaquina(prefijo);
     if (idActual !== partidaId) return;
 
-    if (candidatas.length > 0) {
-      const elegida = candidatas[Math.floor(Math.random() * candidatas.length)];
+    if (jugada && jugada.palabra) {
+      const elegida = jugada.palabra;
       const silabasElegida = silabear(elegida);
-      const explicacion = await obtenerExplicacionPalabra(elegida);
-      if (idActual !== partidaId) return;
+      const explicacion = jugada.explicacion;
 
       historialPalabras.push(elegida);
       historialSinTildes.add(SinTildes(elegida));
@@ -3197,7 +3371,7 @@ async function finalizarPorFalloHumano(motivo) {
       if (explicacion.tipo === 'definicion' || explicacion.tipo === 'externo') parteExp = " " + explicacion.texto;
       else if (explicacion.tipo === 'sinonimos') parteExp = " Sinónimos: " + explicacion.texto + ".";
 
-      hablar("Podrías haber dicho: " + elegida + "." + parteExp + " " + textoGanador + msgRecord + " Di otra vez para reiniciar.", () => {
+      hablar("Podrías haber dicho: " + palabraParaVoz(elegida) + "." + parteExp + " " + textoGanador + msgRecord + " Di otra vez para reiniciar.", () => {
         if (idActual !== partidaId) return;
         mostrarFinJuego();
       });
@@ -3286,10 +3460,10 @@ window.procesarEntrada = async function(texto, esMaquina = false) {
   if (!cumpleInicioSegunDificultad(palabra, s2, silabasWord)) {
     if (dificultadActual === 'facil') {
       mostrarAlerta(palabra.toUpperCase() + " ¡NO VALE! Tiene que empezar por las letras '" + silabaObjetivo.toUpperCase() + "'.");
-      vozError = palabra + ", ¡no vale! Tiene que empezar por las letras " + silabaParaVoz(silabaObjetivo) + ". Inténtalo otra vez.";
+      vozError = palabraParaVoz(palabra) + ", ¡no vale! Tiene que empezar por las letras " + silabaParaVoz(silabaObjetivo) + ". Inténtalo otra vez.";
     } else {
       mostrarAlerta(palabra.toUpperCase() + " ¡NO VALE! Tiene que empezar por '" + silabaObjetivo.toUpperCase() + "', no por '" + silabasWord[0].toUpperCase() + "'.");
-      vozError = palabra + ", ¡no vale! Tiene que empezar por " + silabaParaVoz(silabaObjetivo) + ", no por " + silabaParaVoz(silabasWord[0]) + ". Inténtalo otra vez.";
+      vozError = palabraParaVoz(palabra) + ", ¡no vale! Tiene que empezar por " + silabaParaVoz(silabaObjetivo) + ", no por " + silabaParaVoz(silabasWord[0]) + ". Inténtalo otra vez.";
     }
   } else if (esMaquina) {
     jugadaValida = true;
@@ -3302,18 +3476,30 @@ window.procesarEntrada = async function(texto, esMaquina = false) {
       const silabasForma = silabear(formaValida);
       if (!cumpleInicioSegunDificultad(formaValida, s2, silabasForma)) {
         mostrarAlerta(palabra.toUpperCase() + " en singular es '" + formaValida.toUpperCase() + "' y no empieza por '" + silabaObjetivo.toUpperCase() + "'.");
-        vozError = palabra + ", en singular es " + formaValida + ", que empieza por " + silabaParaVoz(silabasForma[0]) + " y no por " + silabaParaVoz(silabaObjetivo) + ". Inténtalo otra vez.";
+        vozError = palabraParaVoz(palabra) + ", en singular es " + palabraParaVoz(formaValida) + ", que empieza por " + silabaParaVoz(silabasForma[0]) + " y no por " + silabaParaVoz(silabaObjetivo) + ". Inténtalo otra vez.";
       } else if (historialSinTildes.has(SinTildes(formaValida))) {
         mostrarAlerta("La palabra '" + formaValida + "' ya se ha usado.");
-        vozError = "La palabra " + formaValida + " ya se ha usado. Prueba con otra.";
+        vozError = "La palabra " + palabraParaVoz(formaValida) + " ya se ha usado. Prueba con otra.";
       } else {
-        palabra = formaValida;
-        silabasWord = silabasForma;
-        jugadaValida = true;
+        const expVerificada = await obtenerExplicacionPalabra(formaValida);
+        if (idActual !== partidaId) return;
+        if (!expVerificada || expVerificada.tipo === 'ninguno' || !expVerificada.texto) {
+          if (!navigator.onLine) {
+            mostrarAlerta("Sin conexión: '" + formaValida.toUpperCase() + "' no tiene acepción guardada.");
+            vozError = "Sin conexión no puedo comprobar el significado de " + palabraParaVoz(formaValida) + ". Prueba con otra palabra común.";
+          } else {
+            mostrarAlerta("'" + formaValida.toUpperCase() + "' no tiene acepción válida en español estándar.");
+            vozError = palabraParaVoz(formaValida) + " no tiene una acepción válida en el diccionario español. Prueba con otra.";
+          }
+        } else {
+          palabra = formaValida;
+          silabasWord = silabasForma;
+          jugadaValida = true;
+        }
       }
     } else {
       mostrarAlerta("'" + palabra + "' no está en el diccionario.");
-      vozError = palabra + " no viene en el diccionario. Inténtalo otra vez.";
+      vozError = palabraParaVoz(palabra) + " no viene en el diccionario. Inténtalo otra vez.";
     }
   }
 
@@ -3354,7 +3540,7 @@ window.procesarEntrada = async function(texto, esMaquina = false) {
     esTurnoMaquina = true;
     actualizarInterfazTurno("<span>🤖 Turno de la Máquina...</span>", "bg-purple-600");
     const coletilla = coletillas[Math.floor(Math.random() * coletillas.length)];
-    hablar(palabra + ". " + coletilla, () => {
+    hablar(palabraParaVoz(palabra) + ". " + coletilla, () => {
       if (idActual !== partidaId) return;
       setTimeout(() => {
         if (idActual !== partidaId) return;
@@ -3363,7 +3549,7 @@ window.procesarEntrada = async function(texto, esMaquina = false) {
     });
   } else {
     esTurnoMaquina = false;
-    hablar(palabra, () => {
+    hablar(palabraParaVoz(palabra), () => {
       if (idActual !== partidaId) return;
       enProceso = false;
       mostrarTurnoHumano();
