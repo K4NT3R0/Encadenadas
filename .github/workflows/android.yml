@@ -62,7 +62,13 @@ jobs:
               'soñando', 'caliza', 'calizo', 'derbi', 'loca', 'oleoso', 'riolada',
               'binario', 'doblada', 'ciática', 'riojano', 'carea'
             ];
-            const regex = /^[a-záéíóúüñ]{2,16}$/;
+            const regex = /^[a-záéíóúüñ]{3,16}$/;
+            const excluidas = new Set([
+              'longor', 'gordi', 'bilbao', 'madrid', 'barcelona', 'sevilla', 'valencia',
+              'zaragoza', 'málaga', 'malaga', 'murcia', 'vitoria', 'cádiz', 'cadiz',
+              'españa', 'francia', 'italia', 'europa', 'américa', 'america', 'portugalete',
+              'baracaldo', 'ayocote', 'moliocos', 'túcumos', 'tucumos'
+            ]);
             const wordsSet = new Set(extras);
 
             let loadedLists = 0;
@@ -73,7 +79,7 @@ jobs:
                   loadedLists++;
                   for (const line of txt.split(/\r?\n/)) {
                     const w = line.trim().toLowerCase();
-                    if (regex.test(w)) wordsSet.add(w);
+                    if (regex.test(w) && !excluidas.has(w)) wordsSet.add(w);
                   }
                 }
               } catch (e) {
@@ -81,13 +87,13 @@ jobs:
               }
             }
 
-            if (loadedLists < 2 || wordsSet.size < 110000) {
+            if (loadedLists === 0 || wordsSet.size < 30000) {
               try {
                 const txtFull = await downloadText(fallbackUrl);
                 if (txtFull && txtFull.length > 50000) {
                   for (const line of txtFull.split(/\r?\n/)) {
                     const w = line.trim().toLowerCase();
-                    if (regex.test(w)) wordsSet.add(w);
+                    if (regex.test(w) && !excluidas.has(w)) wordsSet.add(w);
                   }
                 }
               } catch (e) {
@@ -362,11 +368,11 @@ jobs:
                               URL url = new URL(urlStr);
                               conn = (HttpURLConnection) url.openConnection();
                               conn.setRequestMethod("GET");
-                              conn.setConnectTimeout(3500);
-                              conn.setReadTimeout(4000);
+                              conn.setConnectTimeout(5000);
+                              conn.setReadTimeout(6000);
                               conn.setInstanceFollowRedirects(true);
                               conn.setRequestProperty("Accept", "application/json");
-                              conn.setRequestProperty("User-Agent", "EncadenadasApp/1.2 (Android)");
+                              conn.setRequestProperty("User-Agent", "EncadenadasApp/1.3 (https://github.com/k4nt3r0/encadenadas; Android)");
                               status = conn.getResponseCode();
                               InputStream is = (status >= 200 && status < 400) ? conn.getInputStream() : conn.getErrorStream();
                               if (is != null) {
