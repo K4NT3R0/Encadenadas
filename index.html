@@ -875,10 +875,18 @@ function guardarCacheDef(p, obj) {
 }
 
 // ---------- EXPLOSIÓN DE CONFETI AL GANAR ----------
+let confetiRafId = null;
+function detenerConfeti() {
+  if (confetiRafId !== null) {
+    cancelAnimationFrame(confetiRafId);
+    confetiRafId = null;
+  }
+  const antiguo = document.getElementById('canvas-confeti');
+  if (antiguo) antiguo.remove();
+}
 function lanzarConfeti() {
   try {
-    const antiguo = document.getElementById('canvas-confeti');
-    if (antiguo) antiguo.remove();
+    detenerConfeti();
 
     const canvas = document.createElement('canvas');
     canvas.id = 'canvas-confeti';
@@ -950,10 +958,13 @@ function lanzarConfeti() {
         ctx.restore();
       }
 
-      if (transcurrido < duracion) requestAnimationFrame(animar);
-      else canvas.remove();
+      if (transcurrido < duracion && document.visibilityState === 'visible') {
+        confetiRafId = requestAnimationFrame(animar);
+      } else {
+        detenerConfeti();
+      }
     }
-    requestAnimationFrame(animar);
+    confetiRafId = requestAnimationFrame(animar);
   } catch (e) {}
 }
 
@@ -1060,7 +1071,7 @@ function activarVideoNoSleep() {
     canvas.width = 2; canvas.height = 2;
     const ctx = canvas.getContext('2d');
     setInterval(() => {
-      if (ctx) {
+      if (document.visibilityState === 'visible' && ctx) {
         ctx.fillStyle = (Date.now() % 2 === 0) ? '#000000' : '#010101';
         ctx.fillRect(0, 0, 2, 2);
       }
@@ -1092,14 +1103,30 @@ setInterval(() => {
   }
 }, 4000);
 
+function liberarRecursosSegundoPlano() {
+  if (typeof pausarCronometro === 'function') pausarCronometro();
+  detenerConfeti();
+  if (videoWakeLock) {
+    try { videoWakeLock.pause(); } catch (e) {}
+  }
+  if (wakeLock) {
+    try { wakeLock.release(); } catch (e) {}
+    wakeLock = null;
+  }
+}
+
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') {
+  if (document.visibilityState === 'hidden') {
+    liberarRecursosSegundoPlano();
+  } else if (document.visibilityState === 'visible') {
     mantenerPantallaActivaTotal();
     if (window._anuncioPantallaCompletaActivo) return;
     try { window.speechSynthesis && window.speechSynthesis.resume(); } catch (e) {}
     if (micDeseado && !hablando && partidaActivaFlag) setTimeout(arrancarRecon, 350);
   }
 });
+
+window.addEventListener('pagehide', liberarRecursosSegundoPlano);
 
 // ---------- DICCIONARIO BÁSICO INTEGRADO (100% OFFLINE) + FUSIÓN ----------
 const DICCIONARIO_BASICO_INTEGRADO = {
@@ -3757,7 +3784,7 @@ function detenerMicrofono() {
 pedirWakeLock();
 </script>
 
-<!-- SCRIPT 3: CONEXIÓN BLINDADA GOOGLE ADMOB -->
+<!-- SCRIPT 3: CONEXIÓN BLINDADA GOOGLE ADMOB + CONSENTIMIENTO UMP (EEE/UK) -->
 <script>
 (function initAdMob() {
   try {
@@ -3780,15 +3807,21 @@ pedirWakeLock();
     const INTERSTITIAL_ID = 'ca-app-pub-6672720525194990/1155079157';
     let interstitialReady = false;
 
+    async function solicitarConsentimientoUMP() {
+      try {
+        const consentInfo = await callAdMob('requestConsentInfo', {});
+        if (consentInfo && consentInfo.isConsentFormAvailable && consentInfo.status === 'REQUIRED') {
+          await callAdMob('showConsentForm', {});
+        }
+      } catch (e) {}
+    }
+
     async function preloadInterstitial() {
       try {
         await callAdMob('prepareInterstitial', { adId: INTERSTITIAL_ID, isTesting: false });
         interstitialReady = true;
       } catch (e) {
-        try {
-          await callAdMob('prepareInterstitial', { adId: INTERSTITIAL_ID, isTesting: true });
-          interstitialReady = true;
-        } catch (e2) { interstitialReady = false; }
+        interstitialReady = false;
       }
     }
 
@@ -3887,23 +3920,14 @@ pedirWakeLock();
     window.addEventListener('load', async () => {
       try {
         await callAdMob('initialize', { initializeForTesting: false });
-        try {
-          await callAdMob('showBanner', {
-            adId: BANNER_ID,
-            adSize: 'ADAPTIVE_BANNER',
-            position: 'BOTTOM_CENTER',
-            margin: 0,
-            isTesting: false
-          });
-        } catch (errReal) {
-          await callAdMob('showBanner', {
-            adId: BANNER_ID,
-            adSize: 'ADAPTIVE_BANNER',
-            position: 'BOTTOM_CENTER',
-            margin: 0,
-            isTesting: true
-          });
-        }
+        await solicitarConsentimientoUMP();
+        await callAdMob('showBanner', {
+          adId: BANNER_ID,
+          adSize: 'ADAPTIVE_BANNER',
+          position: 'BOTTOM_CENTER',
+          margin: 0,
+          isTesting: false
+        });
         await preloadInterstitial();
       } catch (e) {}
     });
