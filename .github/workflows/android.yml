@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -118,13 +118,13 @@ jobs:
             const iconSrc = ['31541.png', '31341.png', 'icon-512.png', 'icon-192.png'].find(f => fs.existsSync(f));
             const splashSrc = ['31336.png', 'splash.png'].find(f => fs.existsSync(f)) || iconSrc;
 
-            await sharp(iconSrc).resize(192, 192).png().toFile('icon-192.png');
-            await sharp(iconSrc).resize(512, 512).png().toFile('icon-512.png');
-            await sharp(iconSrc).resize(512, 512).png().toFile('icon-maskable-512.png');
-            await sharp(splashSrc).png().toFile('splash.png');
+            await sharp(iconSrc).resize(192, 192).png({ compressionLevel: 9, palette: true }).toFile('icon-192.png');
+            await sharp(iconSrc).resize(512, 512).png({ compressionLevel: 9, palette: true }).toFile('icon-512.png');
+            await sharp(iconSrc).resize(512, 512).png({ compressionLevel: 9, palette: true }).toFile('icon-maskable-512.png');
+            await sharp(splashSrc).resize(720, 1280, { fit: 'cover' }).png({ compressionLevel: 9, palette: true }).toFile('splash.png');
 
             fs.mkdirSync('www', { recursive: true });
-            for (const f of ['index.html', 'manifest.json', 'sw.js', 'diccionario.json', 'diccionario_basico.json', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'splash.png', '31541.png', '31336.png']) {
+            for (const f of ['index.html', 'manifest.json', 'sw.js', 'diccionario.json', 'diccionario_basico.json', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'splash.png']) {
               if (fs.existsSync(f)) fs.copyFileSync(f, 'www/' + f);
             }
           }
@@ -181,13 +181,13 @@ jobs:
 
             const files = fs.readdirSync(resDir);
             for (const f of files) {
-              if (f.startsWith('drawable')) {
-                const splashTarget = path.join(resDir, f, 'splash.png');
-                if (fs.existsSync(splashTarget) || f === 'drawable') {
-                  await sharp('splash.png').resize(1080, 1920, { fit: 'cover' }).png().toFile(splashTarget);
-                }
+              if (f.startsWith('drawable-') && !f.includes('v24')) {
+                const dup = path.join(resDir, f, 'splash.png');
+                if (fs.existsSync(dup)) fs.rmSync(dup, { force: true });
               }
             }
+            fs.mkdirSync(path.join(resDir, 'drawable'), { recursive: true });
+            await sharp('splash.png').resize(720, 1280, { fit: 'cover' }).png({ compressionLevel: 9, palette: true }).toFile(path.join(resDir, 'drawable', 'splash.png'));
           }
           inject().catch(err => { console.error(err); process.exit(1); });
           EOF
@@ -527,61 +527,100 @@ jobs:
           }
           EOF
 
-          VC=$((100 + ${{ github.run_number }}))
-          sed -i "s/versionCode 1/versionCode $VC/g" android/app/build.gradle
-          sed -i 's/versionName "1.0"/versionName "1.2.${{ github.run_number }}"/g' android/app/build.gradle
+          RUN_NUMBER="${{ github.run_number }}" python3 - << 'PYEOF'
+          import os, re
 
-      - name: Preparar Llave Digital Fija, Certificado PEM y Compilar APK + AAB
+          run_num = int(os.environ.get("RUN_NUMBER", "1"))
+          new_vc = 150 + run_num
+
+          strings_path = "android/app/src/main/res/values/strings.xml"
+          if os.path.exists(strings_path):
+              with open(strings_path, "r", encoding="utf-8") as f:
+                  st = f.read()
+              st = re.sub(r'(<string name="(?:app_name|title_activity_main)">)[^<]*', r'\g<1>Encadenadas', st)
+              with open(strings_path, "w", encoding="utf-8") as f:
+                  f.write(st)
+
+          gradle_path = "android/app/build.gradle"
+          with open(gradle_path, "r", encoding="utf-8") as f:
+              gr = f.read()
+          gr = re.sub(r"(?m)^([ \t]*versionCode[ \t]+)\d+$", rf"\g<1>{new_vc}", gr)
+          gr = re.sub(r'(?m)^([ \t]*versionName[ \t]+)"[^"]+"$', rf'\g<1>"1.3.{run_num}"', gr)
+          gr = re.sub(r'(?m)^([ \t]*applicationId[ \t]*=?[ \t]*)"[^"]+"', r'\g<1>"com.k4nt3r0.encadenadas"', gr)
+          gr = gr.replace("minifyEnabled false", "minifyEnabled true\n            shrinkResources true")
+          gr = gr.replace("getDefaultProguardFile('proguard-android.txt')", "getDefaultProguardFile('proguard-android-optimize.txt')")
+          with open(gradle_path, "w", encoding="utf-8") as f:
+              f.write(gr)
+
+          prop_path = "android/gradle.properties"
+          with open(prop_path, "a", encoding="utf-8") as f:
+              f.write("\nandroid.suppressUnsupportedCompileSdk=36\n")
+
+          pg_rules = """
+          -dontwarn **
+          -ignorewarnings
+          -keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
+          -keep class com.getcapacitor.** { *; }
+          -keep class com.getcapacitor.annotation.** { *; }
+          -keep @com.getcapacitor.annotation.CapacitorPlugin class * { *; }
+          -keep class * extends com.getcapacitor.Plugin { *; }
+          -keepclassmembers class * {
+              @android.webkit.JavascriptInterface <methods>;
+          }
+          -keep class com.k4nt3r0.encadenadas.** { *; }
+          -keep class com.getcapacitor.community.admob.** { *; }
+          -keep class com.google.android.gms.ads.** { *; }
+          """
+          with open("android/app/proguard-rules.pro", "a", encoding="utf-8") as f:
+              f.write("\n" + pg_rules.strip() + "\n")
+
+          os.makedirs("android/app/src/main/res/raw", exist_ok=True)
+          with open("android/app/src/main/res/raw/keep.xml", "w", encoding="utf-8") as f:
+              f.write('<?xml version="1.0" encoding="utf-8"?>\n<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@drawable/splash*,@mipmap/*,@color/*" />\n')
+          PYEOF
+
+      - name: Preparar Llave Digital Permanente y Compilar APK + AAB (con R8)
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
-          PASS="${KEY_PASSWORD:-MiCuadrante2026!}"
+          PASS="${KEYSTORE_PASSWORD:-${KEY_PASSWORD:-MiCuadrante2026!}}"
+          ALIAS="${KEY_ALIAS:-micuadrante}"
           KS_PATH="$PWD/android/app/release.keystore"
           rm -f "$KS_PATH"
 
           if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | tr -d ' \n\r\t' | base64 -d -i > "$KS_PATH" || true
+            echo "$KEYSTORE_BASE64" | tr -d ' \n\r\t' | base64 -d > "$KS_PATH"
           elif [ -f "release.keystore" ]; then
             cp release.keystore "$KS_PATH"
+          else
+            echo "::error::Falta KEYSTORE_BASE64 o release.keystore. Abortando para no generar una firma distinta."
+            exit 1
           fi
 
-          if ! keytool -list -keystore "$KS_PATH" -storepass "$PASS" -alias micuadrante >/dev/null 2>&1; then
-            rm -f "$KS_PATH"
-            keytool -genkeypair -v -keystore "$KS_PATH" -alias micuadrante -keyalg RSA -keysize 2048 -validity 10000 -storepass "$PASS" -keypass "$PASS" -dname "CN=K4NT3R0, OU=Apps, O=K4NT3R0, L=Cadiz, S=Andalucia, C=ES"
-            cp "$KS_PATH" release.keystore
-            git config user.name "github-actions"
-            git config user.email "actions@github.com"
-            git add release.keystore
-            git commit -m "Guardar clave de firma permanente [skip ci]" || true
-            git push || true
-          fi
-
-          keytool -export -rfc -keystore "$KS_PATH" -alias micuadrante -file upload_certificate.pem -storepass "$PASS"
+          keytool -list -keystore "$KS_PATH" -storepass "$PASS" -alias "$ALIAS" >/dev/null || {
+            echo "::error::La contrasena o el alias ($ALIAS) no abren el keystore permanente."
+            exit 1
+          }
 
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
-          ./gradlew bundleRelease \
+          ./gradlew assembleRelease bundleRelease \
             -Pandroid.injected.signing.store.file="$KS_PATH" \
             -Pandroid.injected.signing.store.password="$PASS" \
-            -Pandroid.injected.signing.key.alias=micuadrante \
+            -Pandroid.injected.signing.key.alias="$ALIAS" \
             -Pandroid.injected.signing.key.password="$PASS"
 
-      - name: Subir APK listo para instalar en el movil
+      - name: Subir APK Release (con R8) para probar en movil
         uses: actions/upload-artifact@v4
         with:
           name: Encadenadas-APK-Instalable
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: android/app/build/outputs/apk/release/app-release.apk
 
-      - name: Subir AAB FIRMADO para Google Play Store
+      - name: Subir AAB FIRMADO (con R8) para Google Play Store
         uses: actions/upload-artifact@v4
         with:
           name: Encadenadas-GooglePlay-AAB-FIRMADO
           path: android/app/build/outputs/bundle/release/app-release.aab
-
-      - name: Subir Certificado PEM para actualizar clave en Google Play
-        uses: actions/upload-artifact@v4
-        with:
-          name: Certificado-PEM-GooglePlay
-          path: upload_certificate.pem
