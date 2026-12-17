@@ -26,6 +26,16 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
+      - name: Cache de Gradle (evita error 429 de Maven Central)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-encadenadas-${{ hashFiles('**/*.gradle*') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-encadenadas-
+
       - name: Descargar Diccionario Castellano ampliado y preparar imagenes
         run: |
           npm init -y
@@ -213,6 +223,8 @@ jobs:
           import android.content.Context;
           import android.content.Intent;
           import android.content.pm.PackageManager;
+          import android.media.AudioAttributes;
+          import android.media.AudioFocusRequest;
           import android.media.AudioManager;
           import android.os.Build;
           import android.os.Bundle;
@@ -239,6 +251,9 @@ jobs:
               private SpeechRecognizer sr;
               private Intent srIntent;
               private AudioManager audioManager;
+              private AudioFocusRequest focusRequest;
+              private boolean hasAudioFocus = false;
+              private boolean carModeEnabled = false;
               private boolean mutedMusic = false;
               private boolean mutedNotification = false;
               private boolean mutedSystem = false;
@@ -268,6 +283,42 @@ jobs:
                   getBridge().getWebView().addJavascriptInterface(new NativeVoiceBridge(), "AndroidVoice");
               }
 
+              private void requestTransientAudioFocus() {
+                  if (audioManager == null || hasAudioFocus) return;
+                  try {
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                          if (focusRequest == null) {
+                              AudioAttributes attrs = new AudioAttributes.Builder()
+                                      .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                                      .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                      .build();
+                              focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                                      .setAudioAttributes(attrs)
+                                      .setAcceptsDelayedFocusGain(false)
+                                      .setOnAudioFocusChangeListener(focusChange -> {})
+                                      .build();
+                          }
+                          int res = audioManager.requestAudioFocus(focusRequest);
+                          hasAudioFocus = (res == AudioManager.AUDIOFOCUS_REQUEST_GRANTED);
+                      } else {
+                          int res = audioManager.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK);
+                          hasAudioFocus = (res == AudioManager.AUDIOFOCUS_REQUEST_GRANTED);
+                      }
+                  } catch (Exception e) {}
+              }
+
+              private void abandonTransientAudioFocus() {
+                  if (audioManager == null || !hasAudioFocus) return;
+                  try {
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && focusRequest != null) {
+                          audioManager.abandonAudioFocusRequest(focusRequest);
+                      } else {
+                          audioManager.abandonAudioFocus(null);
+                      }
+                  } catch (Exception e) {}
+                  hasAudioFocus = false;
+              }
+
               private void initTts() {
                   if (tts != null) return;
                   tts = new TextToSpeech(this, status -> {
@@ -277,8 +328,14 @@ jobs:
                   });
                   tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                       @Override public void onStart(String id) {}
-                      @Override public void onDone(String id) { evalJs("window._onNativeTtsDone && window._onNativeTtsDone()"); }
-                      @Override public void onError(String id) { evalJs("window._onNativeTtsDone && window._onNativeTtsDone()"); }
+                      @Override public void onDone(String id) {
+                          mainHandler.post(() -> abandonTransientAudioFocus());
+                          evalJs("window._onNativeTtsDone && window._onNativeTtsDone()");
+                      }
+                      @Override public void onError(String id) {
+                          mainHandler.post(() -> abandonTransientAudioFocus());
+                          evalJs("window._onNativeTtsDone && window._onNativeTtsDone()");
+                      }
                   });
               }
 
@@ -295,12 +352,15 @@ jobs:
                   if (audioManager == null) return;
                   mainHandler.removeCallbacks(restoreAudioRunnable);
 
-                  try {
-                      if (!mutedMusic && !audioManager.isStreamMute(AudioManager.STREAM_MUSIC)) {
-                          audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0);
-                          mutedMusic = true;
-                      }
-                  } catch (Exception e) {}
+                  // En Modo Coche NO silenciamos STREAM_MUSIC para evitar cortes de 1-2s en Bluetooth A2DP
+                  if (!carModeEnabled) {
+                      try {
+                          if (!mutedMusic && !audioManager.isStreamMute(AudioManager.STREAM_MUSIC)) {
+                              audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0);
+                              mutedMusic = true;
+                          }
+                      } catch (Exception e) {}
+                  }
 
                   try {
                       if (!mutedNotification && !audioManager.isStreamMute(AudioManager.STREAM_NOTIFICATION)) {
@@ -344,8 +404,10 @@ jobs:
 
               @Override
               public void onPause() {
+                  if (tts != null) { try { tts.stop(); } catch (Exception e) {} }
                   destroyRecognizer();
                   restoreAudioStreams();
+                  abandonTransientAudioFocus();
                   super.onPause();
               }
 
@@ -359,6 +421,16 @@ jobs:
 
               public class NativeVoiceBridge {
                   @JavascriptInterface
+                  public void setCarMode(final boolean enabled) {
+                      mainHandler.post(() -> {
+                          carModeEnabled = enabled;
+                          if (enabled) {
+                              restoreAudioStreams();
+                          }
+                      });
+                  }
+
+                  @JavascriptInterface
                   public void httpGet(final String reqId, final String urlStr) {
                       new Thread(() -> {
                           int status = 0;
@@ -368,11 +440,11 @@ jobs:
                               URL url = new URL(urlStr);
                               conn = (HttpURLConnection) url.openConnection();
                               conn.setRequestMethod("GET");
-                              conn.setConnectTimeout(5000);
-                              conn.setReadTimeout(6000);
+                              conn.setConnectTimeout(3500);
+                              conn.setReadTimeout(4000);
                               conn.setInstanceFollowRedirects(true);
                               conn.setRequestProperty("Accept", "application/json");
-                              conn.setRequestProperty("User-Agent", "EncadenadasApp/1.3 (https://github.com/k4nt3r0/encadenadas; Android)");
+                              conn.setRequestProperty("User-Agent", "EncadenadasApp/1.4 (https://k4nt3r0.github.io; Android)");
                               status = conn.getResponseCode();
                               InputStream is = (status >= 200 && status < 400) ? conn.getInputStream() : conn.getErrorStream();
                               if (is != null) {
@@ -403,6 +475,7 @@ jobs:
                       mainHandler.post(() -> {
                           destroyRecognizer();
                           restoreAudioStreams();
+                          abandonTransientAudioFocus();
                           try {
                               if (audioManager != null) {
                                   audioManager.setMode(AudioManager.MODE_NORMAL);
@@ -424,6 +497,7 @@ jobs:
                           } catch (Exception e) {}
 
                           restoreAudioStreams();
+                          requestTransientAudioFocus();
                           try {
                               if (audioManager != null) {
                                   audioManager.setMode(AudioManager.MODE_NORMAL);
@@ -437,9 +511,11 @@ jobs:
                               params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC);
                               int res = tts.speak(text, TextToSpeech.QUEUE_FLUSH, params, "utt_" + System.currentTimeMillis());
                               if (res == TextToSpeech.ERROR) {
+                                  abandonTransientAudioFocus();
                                   evalJs("window._onNativeTtsDone && window._onNativeTtsDone()");
                               }
                           } else {
+                              abandonTransientAudioFocus();
                               evalJs("window._onNativeTtsDone && window._onNativeTtsDone()");
                           }
                       });
@@ -449,6 +525,7 @@ jobs:
                   public void stopSpeak() {
                       mainHandler.post(() -> {
                           if (tts != null) tts.stop();
+                          abandonTransientAudioFocus();
                       });
                   }
 
@@ -512,7 +589,7 @@ jobs:
                               }
                           } catch (Exception e) {}
                           mainHandler.removeCallbacks(restoreAudioRunnable);
-                          mainHandler.postDelayed(restoreAudioRunnable, 400);
+                          mainHandler.postDelayed(restoreAudioRunnable, carModeEnabled ? 150 : 400);
                       });
                   }
               }
@@ -520,6 +597,7 @@ jobs:
               @Override
               public void onDestroy() {
                   restoreAudioStreams();
+                  abandonTransientAudioFocus();
                   if (tts != null) { tts.stop(); tts.shutdown(); tts = null; }
                   destroyRecognizer();
                   super.onDestroy();
@@ -531,7 +609,15 @@ jobs:
           import os, re
 
           run_num = int(os.environ.get("RUN_NUMBER", "1"))
-          new_vc = 150 + run_num
+          new_vc = 200 + run_num
+
+          root_gradle = "android/build.gradle"
+          if os.path.exists(root_gradle):
+              with open(root_gradle, "r", encoding="utf-8") as f:
+                  rg = f.read()
+              rg = rg.replace("mavenCentral()", 'maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }\n        mavenCentral()')
+              with open(root_gradle, "w", encoding="utf-8") as f:
+                  f.write(rg)
 
           strings_path = "android/app/src/main/res/values/strings.xml"
           if os.path.exists(strings_path):
@@ -545,7 +631,7 @@ jobs:
           with open(gradle_path, "r", encoding="utf-8") as f:
               gr = f.read()
           gr = re.sub(r"(?m)^([ \t]*versionCode[ \t]+)\d+$", rf"\g<1>{new_vc}", gr)
-          gr = re.sub(r'(?m)^([ \t]*versionName[ \t]+)"[^"]+"$', rf'\g<1>"1.3.{run_num}"', gr)
+          gr = re.sub(r'(?m)^([ \t]*versionName[ \t]+)"[^"]+"$', rf'\g<1>"1.4.{run_num}"', gr)
           gr = re.sub(r'(?m)^([ \t]*applicationId[ \t]*=?[ \t]*)"[^"]+"', r'\g<1>"com.k4nt3r0.encadenadas"', gr)
           gr = gr.replace("minifyEnabled false", "minifyEnabled true\n            shrinkResources true")
           gr = gr.replace("getDefaultProguardFile('proguard-android.txt')", "getDefaultProguardFile('proguard-android-optimize.txt')")
