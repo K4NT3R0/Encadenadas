@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#4e2b10">
-<title>Encadenadas Pro</title>
+<title>Encadenadas</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" type="image/png" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -222,7 +222,7 @@ input { -webkit-user-select: text; user-select: text; }
       ?
     </button>
 
-    <img src="icon-192.png" onerror="this.onerror=null;this.src='31541.png'" alt="Icono Encadenadas" class="w-14 h-14 rounded-2xl shadow-lg mb-1 border-2 border-[#7c4a1e]">
+    <img src="icon-192.png" onerror="this.onerror=null;this.src='31341.png'" alt="Icono Encadenadas" class="w-14 h-14 rounded-2xl shadow-lg mb-1 border-2 border-[#7c4a1e]">
     <h1 id="titulo-menu" class="titulo-alto-contraste text-3xl my-1 text-center">ENCADENADAS</h1>
 
     <!-- Panel desplegable de reglas rápidas -->
@@ -235,11 +235,23 @@ input { -webkit-user-select: text; user-select: text; }
       <p>• <strong>Manos libres:</strong> di tu palabra, <em>«¿qué significa?»</em>, <em>«me rindo»</em> o <em>«otra vez»</em> al terminar.</p>
     </div>
 
-    <div class="bg-[#4e2b10] text-amber-300 font-black text-xs sm:text-sm px-4 py-1 rounded-full shadow-md mb-2.5 border border-amber-400/40 flex items-center gap-1.5">
-      <span>🏆 Récord actual:</span>
-      <span id="menu-record" class="text-white text-sm sm:text-base">0</span>
-      <span>palabras</span>
+    <div class="flex flex-wrap items-center justify-center gap-1.5 mb-2">
+      <div class="bg-[#4e2b10] text-amber-300 font-black text-xs px-3 py-1 rounded-full shadow-md border border-amber-400/40 flex items-center gap-1">
+        <span>🏆 Récord:</span>
+        <span id="menu-record" class="text-white text-sm">0</span>
+      </div>
+      <div class="bg-[#4e2b10] text-orange-300 font-black text-xs px-3 py-1 rounded-full shadow-md border border-orange-400/40 flex items-center gap-1">
+        <span>🔥 Racha:</span>
+        <span id="menu-racha" class="text-white text-sm">0</span>
+        <span>días</span>
+      </div>
     </div>
+
+    <!-- MODO COCHE MANOS LIBRES (BLUETOOTH / ALTAVOCES) -->
+    <button type="button" id="btn-modo-coche" onclick="window.alternarModoCoche()" class="btn-3d w-full bg-amber-50 text-[#4e2b10] font-black text-xs sm:text-sm py-2 px-3 mb-2 rounded-2xl border-2 border-[#b0743d] shadow-[0_3px_0_#9a602a] flex items-center justify-between">
+      <span>🚗 Modo Coche (Manos libres)</span>
+      <span id="estado-modo-coche" class="bg-slate-200 text-slate-700 px-2 py-0.5 rounded-full text-[11px]">OFF</span>
+    </button>
 
     <!-- SELECTOR DE DIFICULTAD -->
     <label class="text-[11px] font-black text-[#4e2b10] mb-1 text-center uppercase tracking-wider">Dificultad:</label>
@@ -287,6 +299,9 @@ input { -webkit-user-select: text; user-select: text; }
     <button type="button" id="btn-pvp-menu" onclick="window.arranqueVinculado(false)" class="btn-3d w-full bg-gradient-to-b from-orange-500 to-orange-600 border-2 border-orange-800 rounded-2xl py-2.5 px-4 text-base font-black text-white shadow-[0_4px_0_#7c2d12] flex items-center justify-center gap-2">
       <span id="txt-pvp">👤 Jugador 1 vs 👤 Jugador 2</span>
     </button>
+    <button type="button" id="btn-reto-diario" onclick="window.arrancarRetoDiario()" class="btn-3d w-full bg-gradient-to-b from-amber-400 to-amber-500 border-2 border-amber-800 rounded-2xl py-2 px-4 mt-2 text-sm sm:text-base font-black text-[#3d210b] shadow-[0_4px_0_#92400e] flex items-center justify-center gap-1.5">
+      <span id="txt-reto-diario">🔥 Reto Diario (Cadena de 10)</span>
+    </button>
     <p class="mt-2.5 text-[11px] font-extrabold text-[#4e2b10]/90 text-center leading-tight">
       🎙️ Manos libres: di tu palabra, «¿qué significa?», «me rindo» o «otra vez» al terminar.
     </p>
@@ -320,6 +335,9 @@ input { -webkit-user-select: text; user-select: text; }
       <div id="badge-dificultad" class="bg-blue-700 text-white text-[11px] font-black px-2.5 py-0.5 rounded-full border-2 border-white/60 shadow-sm">
         🔵 Normal
       </div>
+      <div id="badge-coche" class="hidden bg-teal-700 text-white text-[11px] font-black px-2.5 py-0.5 rounded-full border-2 border-white/60 shadow-sm">
+        🚗 Coche
+      </div>
     </div>
 
     <!-- Indicador de Turno + Sílaba destacada -->
@@ -346,8 +364,11 @@ input { -webkit-user-select: text; user-select: text; }
 <footer class="madera-dock z-20 w-full max-w-md rounded-t-3xl px-3.5 pt-3.5 pb-3 relative">
   <div class="absolute -top-5 left-4 text-xl transform -rotate-12 pointer-events-none opacity-80" aria-hidden="true">🧽</div>
 
-  <div id="barra-acciones-rapidas" class="absolute -top-11 right-3 flex items-center gap-2 z-30">
-    <button id="btn-significado" type="button" onclick="window.pedirSignificadoBoton()" class="btn-3d bg-gradient-to-b from-amber-400 to-amber-500 text-[#3d210b] font-black text-xs sm:text-sm py-1.5 px-3 rounded-full shadow-[0_3px_0_#92400e] border-2 border-amber-700 flex items-center gap-1">
+  <div id="barra-acciones-rapidas" class="absolute -top-11 right-3 flex items-center gap-1.5 z-30">
+    <button id="btn-pista" type="button" onclick="window.pedirPista()" class="btn-3d bg-gradient-to-b from-sky-400 to-sky-600 text-white font-black text-xs sm:text-sm py-1.5 px-2.5 rounded-full shadow-[0_3px_0_#0369a1] border-2 border-sky-800 flex items-center gap-1">
+      <span aria-hidden="true">💡</span> Pista
+    </button>
+    <button id="btn-significado" type="button" onclick="window.pedirSignificadoBoton()" class="btn-3d bg-gradient-to-b from-amber-400 to-amber-500 text-[#3d210b] font-black text-xs sm:text-sm py-1.5 px-2.5 rounded-full shadow-[0_3px_0_#92400e] border-2 border-amber-700 flex items-center gap-1">
       <span aria-hidden="true">📖</span> ¿Qué es?
     </button>
     <button id="btn-rendirse" type="button" onclick="window.meRindo()" class="btn-3d bg-gradient-to-b from-red-500 to-red-600 text-white font-black text-xs sm:text-sm py-1.5 px-3 rounded-full shadow-[0_3px_0_#7f1d1d] border-2 border-red-800 flex items-center gap-1">
@@ -376,8 +397,11 @@ input { -webkit-user-select: text; user-select: text; }
   </div>
 
   <div id="fin-juego-botones" class="hidden flex gap-2">
-    <button id="btn-otra-vez" type="button" onclick="window.reiniciarMismaPartida()" class="btn-3d flex-1 bg-gradient-to-b from-emerald-400 to-emerald-600 text-white font-black text-base sm:text-lg py-3 rounded-2xl shadow-[0_4px_0_#065f46] border-2 border-emerald-200/70 uppercase tracking-wide">
-      🔄 Otra vez (o di «otra vez»)
+    <button id="btn-otra-vez" type="button" onclick="window.reiniciarMismaPartida()" class="btn-3d flex-1 bg-gradient-to-b from-emerald-400 to-emerald-600 text-white font-black text-sm sm:text-base py-3 rounded-2xl shadow-[0_4px_0_#065f46] border-2 border-emerald-200/70 uppercase tracking-wide">
+      🔄 Otra vez
+    </button>
+    <button id="btn-compartir" type="button" onclick="window.compartirResultado()" class="btn-3d bg-gradient-to-b from-sky-400 to-blue-600 text-white font-black text-sm sm:text-base py-3 px-4 rounded-2xl shadow-[0_4px_0_#1e3a8a] border-2 border-sky-200/70 flex items-center gap-1">
+      📤 Compartir
     </button>
   </div>
 
@@ -519,10 +543,61 @@ window.cargarDatosMenu = function() {
       if (el) el.value = val;
     }
   } catch (e) {}
+  window.modoCocheActivo = (localStorage.getItem('encadenadas_modo_coche') === '1');
+  window.actualizarUIModoCoche();
+  window.actualizarUIRachaMenu();
   window.elegirDificultad(window.dificultadElegida);
   window.elegirTiempoTurno(window.tiempoTurnoSeg);
   window.elegirJugadores(window.numJugadores);
 };
+
+window.modoCocheActivo = false;
+window.actualizarUIModoCoche = function() {
+  var btn = document.getElementById('btn-modo-coche');
+  var est = document.getElementById('estado-modo-coche');
+  var badge = document.getElementById('badge-coche');
+  if (btn && est) {
+    if (window.modoCocheActivo) {
+      btn.className = "btn-3d w-full bg-teal-600 text-white font-black text-xs sm:text-sm py-2 px-3 mb-2 rounded-2xl border-2 border-teal-900 shadow-[0_3px_0_#134e4a] flex items-center justify-between";
+      est.textContent = "ON";
+      est.className = "bg-white text-teal-800 px-2 py-0.5 rounded-full text-[11px] font-black";
+    } else {
+      btn.className = "btn-3d w-full bg-amber-50 text-[#4e2b10] font-black text-xs sm:text-sm py-2 px-3 mb-2 rounded-2xl border-2 border-[#b0743d] shadow-[0_3px_0_#9a602a] flex items-center justify-between";
+      est.textContent = "OFF";
+      est.className = "bg-slate-200 text-slate-700 px-2 py-0.5 rounded-full text-[11px]";
+    }
+  }
+  if (badge) badge.classList.toggle('hidden', !window.modoCocheActivo);
+  if (window.AndroidVoice && typeof window.AndroidVoice.setCarMode === 'function') {
+    try { window.AndroidVoice.setCarMode(Boolean(window.modoCocheActivo)); } catch (e) {}
+  }
+};
+
+window.alternarModoCoche = function() {
+  window.modoCocheActivo = !window.modoCocheActivo;
+  try { localStorage.setItem('encadenadas_modo_coche', window.modoCocheActivo ? '1' : '0'); } catch (e) {}
+  window.actualizarUIModoCoche();
+};
+
+window.obtenerFechaHoyISO = function() {
+  var d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+};
+
+window.actualizarUIRachaMenu = function() {
+  try {
+    var racha = parseInt(localStorage.getItem('encadenadas_racha') || '0', 10) || 0;
+    var elRacha = document.getElementById('menu-racha');
+    if (elRacha) elRacha.textContent = racha;
+    var hoy = window.obtenerFechaHoyISO();
+    var completado = (localStorage.getItem('encadenadas_diario_fecha') === hoy);
+    var txtReto = document.getElementById('txt-reto-diario');
+    if (txtReto) {
+      txtReto.textContent = completado ? "✅ Reto Diario completado (Jugar de nuevo)" : "🔥 Reto Diario (Cadena de 10)";
+    }
+  } catch (e) {}
+};
+
 window.cargarDatosMenu();
 </script>
 
@@ -574,6 +649,9 @@ let juegoTerminado = false;
 let contadorPalabras = 0;
 let recordPalabras = parseInt(localStorage.getItem('encadenadas_record') || '0', 10) || 0;
 let recordSuperadoEnPartida = false;
+let esRetoDiario = false;
+let retoDiarioCompletadoEnPartida = false;
+let pistasUsadasEnPartida = 0;
 
 // Cronómetro de turno (Modo Difícil)
 let cronometroInterval = null;
@@ -2934,9 +3012,13 @@ function bloquearInputs(bloquear) {
   if (bloquear) {
     btnRendirse.classList.add('opacity-50', 'pointer-events-none');
     if (btnSignificado) btnSignificado.classList.add('opacity-50', 'pointer-events-none');
+    const bp = document.getElementById('btn-pista');
+    if (bp) bp.classList.add('opacity-50', 'pointer-events-none');
   } else {
     btnRendirse.classList.remove('opacity-50', 'pointer-events-none');
     if (btnSignificado) btnSignificado.classList.remove('opacity-50', 'pointer-events-none');
+    const bp = document.getElementById('btn-pista');
+    if (bp) bp.classList.remove('opacity-50', 'pointer-events-none');
   }
 }
 
@@ -3204,7 +3286,92 @@ async function responderSignificadoUltimaPalabra() {
 }
 
 // ---------- ARRANQUE DE PARTIDA (1-4 HUMANOS CON O SIN MÁQUINA + 3 DIFICULTADES) ----------
-window.arranqueVinculado = function(jugarConMaquina) {
+window.pedirPista = async function() {
+  if (esTurnoMaquina || textInput.disabled || juegoTerminado || enProceso || window._anuncioPantallaCompletaActivo) return;
+  const idActual = partidaId;
+  tocarSonidoFX('click');
+  pausarCronometro();
+  enProceso = true;
+  bloquearInputs(true);
+  actualizarInterfazTurno('<span>💡 Buscando pista...</span>', "bg-sky-600");
+
+  const prefijo = normalizarSilaba(silabaObjetivo);
+  const jugada = await elegirPalabraVerificadaMaquina(prefijo);
+  if (idActual !== partidaId) return;
+
+  pistasUsadasEnPartida++;
+  let msgVoz = "";
+  if (jugada && jugada.palabra) {
+    const p = jugada.palabra;
+    const inicioPista = p.slice(0, Math.min(3, p.length)).toUpperCase();
+    const defPista = (jugada.explicacion && jugada.explicacion.texto) ? jugada.explicacion.texto : ("tiene " + p.length + " letras.");
+    mostrarAlerta("💡 Pista: empieza por " + inicioPista + "… (" + p.length + " letras) — " + defPista, 6000);
+    msgVoz = "Pista: una palabra de " + p.length + " letras que empieza por " + silabaParaVoz(silabaObjetivo) + ". " + defPista;
+  } else {
+    mostrarAlerta("💡 No encuentro ninguna pista fácil para '" + silabaObjetivo.toUpperCase() + "'.");
+    msgVoz = "Esta sílaba es muy difícil, no tengo ninguna pista disponible.";
+  }
+
+  hablar(msgVoz, () => {
+    if (idActual !== partidaId) return;
+    enProceso = false;
+    mostrarTurnoHumano();
+    bloquearInputs(false);
+    reanudarCronometroTurno();
+    arrancarRecon();
+  });
+};
+
+window.compartirResultado = async function() {
+  tocarSonidoFX('click');
+  const racha = parseInt(localStorage.getItem('encadenadas_racha') || '0', 10) || 0;
+  const modoTxt = esRetoDiario ? "🔥 Reto Diario" : (window.modoCocheActivo ? "🚗 Modo Coche" : "🔗 Partida");
+  const texto = "¡He encadenado " + contadorPalabras + " palabras en ENCADENADAS (" + modoTxt + ")! 🏆 Mi récord: " + recordPalabras + (racha > 0 ? (" · 🔥 Racha: " + racha + " días") : "") + ". ¿Superas mi marca? 👉 https://play.google.com/store/apps/details?id=com.k4nt3r0.encadenadas";
+  try {
+    if (navigator.share) {
+      await navigator.share({ title: 'Encadenadas', text: texto });
+      return;
+    }
+  } catch (e) {}
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(texto);
+      mostrarAlerta("📋 Resultado copiado al portapapeles para compartir.", 3000);
+      return;
+    }
+  } catch (e) {}
+  mostrarAlerta("Comparte tu récord de " + contadorPalabras + " palabras.", 3000);
+};
+
+window.registrarRetoDiarioCompletado = function() {
+  try {
+    const hoy = window.obtenerFechaHoyISO();
+    const ultima = localStorage.getItem('encadenadas_diario_fecha') || '';
+    if (ultima === hoy) return;
+    let racha = parseInt(localStorage.getItem('encadenadas_racha') || '0', 10) || 0;
+    const ayerDate = new Date();
+    ayerDate.setDate(ayerDate.getDate() - 1);
+    const ayer = ayerDate.getFullYear() + '-' + String(ayerDate.getMonth() + 1).padStart(2, '0') + '-' + String(ayerDate.getDate()).padStart(2, '0');
+    racha = (ultima === ayer) ? (racha + 1) : 1;
+    localStorage.setItem('encadenadas_diario_fecha', hoy);
+    localStorage.setItem('encadenadas_racha', String(racha));
+    if (typeof window.actualizarUIRachaMenu === 'function') window.actualizarUIRachaMenu();
+  } catch (e) {}
+};
+
+window.arrancarRetoDiario = function() {
+  esRetoDiario = true;
+  retoDiarioCompletadoEnPartida = false;
+  window.numJugadores = 1;
+  window.dificultadElegida = 'normal';
+  window.arranqueVinculado(true, true);
+};
+
+window.arranqueVinculado = function(jugarConMaquina, desdeDiario = false) {
+  if (!desdeDiario) esRetoDiario = false;
+  retoDiarioCompletadoEnPartida = false;
+  pistasUsadasEnPartida = 0;
+  if (typeof window.actualizarUIModoCoche === 'function') window.actualizarUIModoCoche();
   window.cerrarPortada();
   tocarSonidoFX('click');
   try {
@@ -3270,7 +3437,13 @@ function iniciarJuegoTablero(esReinicio = false) {
   historialSinTildes = new Set();
   gameBoardList.innerHTML = '';
 
-  const palabraInicial = palabrasArranque[Math.floor(Math.random() * palabrasArranque.length)];
+  let palabraInicial = palabrasArranque[Math.floor(Math.random() * palabrasArranque.length)];
+  if (esRetoDiario) {
+    const hoy = window.obtenerFechaHoyISO();
+    let hash = 0;
+    for (let i = 0; i < hoy.length; i++) hash = ((hash << 5) - hash) + hoy.charCodeAt(i);
+    palabraInicial = palabrasArranque[Math.abs(hash) % palabrasArranque.length];
+  }
   const silabasIniciales = silabear(palabraInicial);
 
   historialPalabras.push(palabraInicial);
@@ -3289,9 +3462,13 @@ function iniciarJuegoTablero(esReinicio = false) {
     ? (humanos.slice(0, -1).join(', ') + ' y ' + humanos[humanos.length - 1])
     : humanos[0];
 
-  const fraseInicio = esReinicio
+  const extraCocheInicio = window.modoCocheActivo
+    ? (" Modo coche activado. Empieza " + participantes[0].nombre + " por " + silabaParaVoz(silabaObjetivo) + ".")
+    : "";
+  const extraDiarioInicio = esRetoDiario ? " Reto diario: encadena 10 palabras." : "";
+  const fraseInicio = (esReinicio
     ? ("¡Vamos otra vez! Primera palabra: " + palabraInicial + ".")
-    : ("¡Hola " + listaSaludo + "! Primera palabra: " + palabraInicial + ".");
+    : ("¡Hola " + listaSaludo + "! Primera palabra: " + palabraInicial + ".")) + extraDiarioInicio + extraCocheInicio;
 
   if (dificultadActual === 'dificil') pintarCronometro(tiempoLimiteSeg * 1000);
 
@@ -3576,12 +3753,24 @@ window.procesarEntrada = async function(texto, esMaquina = false) {
     });
   } else {
     esTurnoMaquina = false;
-    hablar(palabraParaVoz(palabra), () => {
+    let locucionTurno = palabraParaVoz(palabra);
+    if (esRetoDiario && !retoDiarioCompletadoEnPartida && contadorPalabras >= 10) {
+      retoDiarioCompletadoEnPartida = true;
+      window.registrarRetoDiarioCompletado();
+      tocarSonidoFX('victoria');
+      lanzarConfeti();
+      mostrarAlerta("🔥 ¡Reto Diario completado! Racha actualizada.", 4500);
+      locucionTurno += ". ¡Enhorabuena! Has completado el reto diario de 10 palabras. Puedes seguir encadenando.";
+    }
+    if (window.modoCocheActivo) {
+      locucionTurno += ". Turno de " + siguiente.nombre + ", empieza por " + silabaParaVoz(silabaObjetivo) + ".";
+    }
+    hablar(locucionTurno, () => {
       if (idActual !== partidaId) return;
       enProceso = false;
       mostrarTurnoHumano();
       bloquearInputs(false);
-      iniciarCronometroTurno();
+      if (!window.modoCocheActivo) iniciarCronometroTurno();
       arrancarRecon();
     });
   }
@@ -3641,6 +3830,15 @@ function procesarFraseVoz(rawInput) {
   }
 
   for (const alt of alternativas) {
+    if (/\b(pista|dame una pista|una pista)\b/.test(alt)) {
+      window.pedirPista();
+      return;
+    }
+    if (/\b(repetir|repite|cual era|qué palabra era|que palabra era)\b/.test(alt)) {
+      const ultimaPal = historialPalabras[historialPalabras.length - 1] || "";
+      hablar("La última palabra fue " + palabraParaVoz(ultimaPal) + ". Tiene que empezar por " + silabaParaVoz(silabaObjetivo) + ".");
+      return;
+    }
     if (/\b(me rindo|rindo|rendirse)\b/.test(alt)) {
       window.meRindo();
       return;
@@ -3932,8 +4130,17 @@ pedirWakeLock();
       } catch (e) {}
     });
 
+    let ultimoIntersticialTs = 0;
+    const COOLDOWN_INTERSTICIAL_MS = 90000;
+
     const origReiniciar = window.reiniciarMismaPartida;
     window.reiniciarMismaPartida = function() {
+      const ahora = Date.now();
+      if (window.modoCocheActivo || (ahora - ultimoIntersticialTs) < COOLDOWN_INTERSTICIAL_MS) {
+        origReiniciar();
+        return;
+      }
+      ultimoIntersticialTs = ahora;
       showInterstitialThen(() => origReiniciar());
     };
   } catch (e) {}
