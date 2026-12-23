@@ -209,6 +209,21 @@ input { -webkit-user-select: text; user-select: text; }
   </button>
 </div>
 
+<!-- PANTALLA DE PAUSA CON DESENFOQUE Y BOTÓN FLOTANTE CONTINUAR -->
+<div id="modal-pausa" role="dialog" aria-modal="true" aria-label="Partida en pausa" class="hidden fixed left-0 right-0 bottom-0 z-[65] bg-black/45 backdrop-blur-md flex flex-col items-center justify-center p-6 transition-opacity" style="top: var(--safe-top);">
+  <div class="flex flex-col items-center gap-4 max-w-xs w-full text-center">
+    <div class="bg-[#4e2b10]/90 text-amber-200 font-black text-sm px-4 py-1.5 rounded-full border-2 border-amber-300/60 shadow-lg">
+      ⏸️ PARTIDA EN PAUSA
+    </div>
+    <button id="btn-continuar-pausa" type="button" onclick="window.reanudarPartidaPausada()" class="btn-3d w-full bg-gradient-to-b from-emerald-400 to-emerald-600 text-white font-black text-2xl py-5 px-8 rounded-full shadow-[0_6px_0_#065f46,0_16px_32px_rgba(0,0,0,0.45)] border-4 border-emerald-200/80 uppercase tracking-wider animate-pulse">
+      ▶ CONTINUAR
+    </button>
+    <p class="text-white font-extrabold text-xs sm:text-sm bg-black/50 px-4 py-2 rounded-2xl border border-white/20 shadow">
+      🎙️ Micrófono abierto: di <strong>«seguimos partida»</strong> o <strong>«continuar partida»</strong>
+    </p>
+  </div>
+</div>
+
 <!-- MENÚ PRINCIPAL -->
 <div id="modal-menu" role="dialog" aria-modal="true" aria-labelledby="titulo-menu" class="fixed left-0 right-0 bottom-0 z-50 bg-black/65 flex flex-col items-center justify-center p-3 backdrop-blur-sm transition-opacity">
   <div class="madera-panel w-full max-w-sm max-h-full overflow-y-auto rounded-3xl p-4 flex flex-col items-center relative">
@@ -646,12 +661,15 @@ let turnoIndex = 0;
 let esTurnoMaquina = false;
 let enProceso = false;
 let juegoTerminado = false;
+let partidaPausada = false;
 let contadorPalabras = 0;
 let recordPalabras = parseInt(localStorage.getItem('encadenadas_record') || '0', 10) || 0;
 let recordSuperadoEnPartida = false;
 let esRetoDiario = false;
 let retoDiarioCompletadoEnPartida = false;
 let pistasUsadasEnPartida = 0;
+let ultimaPalabraPista = "";
+let ultimaExplicacionPista = null;
 
 // Cronómetro de turno (Modo Difícil)
 let cronometroInterval = null;
@@ -744,8 +762,13 @@ const COLORES_JUGADORES = [
 ];
 
 const MAPA_TILDES = { 'á': 'a', 'é': 'e', 'í': 'i', 'ó': 'o', 'ú': 'u', 'ü': 'u' };
+function normalizarNFC(str) {
+  const s = String(str || "");
+  return (typeof s.normalize === 'function') ? s.normalize('NFC') : s;
+}
+
 function SinTildes(str) {
-  return (str || "").toLowerCase().replace(/[áéíóúü]/g, c => MAPA_TILDES[c]);
+  return normalizarNFC(str).toLowerCase().replace(/[áéíóúü]/g, c => MAPA_TILDES[c]);
 }
 
 function escapeHtml(str) {
@@ -2097,12 +2120,41 @@ function convertirPluralASingularLocal(palabra) {
 // ---------- REGLA DE ENCADENADO SEGÚN DIFICULTAD (FÁCIL vs NORMAL/DIFÍCIL) ----------
 function cumpleInicioSegunDificultad(palabra, silabaObjNorm, silabasPrecalculadas = null) {
   if (!palabra || !silabaObjNorm) return false;
+  const pNfc = normalizarNFC(palabra).toLowerCase().trim();
+  const sObj = normalizarSilaba(silabaObjNorm);
   if (dificultadActual === 'facil') {
     // En Fácil: basta con que empiece por las mismas letras (ej. CA -> CALCIO, RIZ -> RIZADO, NAR -> NARRADOR)
-    return SinTildes(palabra).startsWith(silabaObjNorm);
+    return SinTildes(pNfc).startsWith(sObj);
   }
-  const sils = silabasPrecalculadas || silabear(palabra);
-  return sils.length > 0 && normalizarSilaba(sils[0]) === silabaObjNorm;
+  const sils = silabasPrecalculadas || silabear(pNfc);
+  return sils.length > 0 && normalizarSilaba(sils[0]) === sObj;
+}
+
+// Resuelve la forma canónica en el diccionario local que SÍ coincide con la sílaba objetivo
+// (evita rechazos cuando el reconocimiento de voz añade o quita una tilde, ej. «quíaca» vs «quiaca» o «dia» vs «día»).
+function resolverFormaCanonicaParaSilaba(palabra, silabaObjNorm) {
+  const p = normalizarNFC(palabra).toLowerCase().trim();
+  if (!p) return null;
+  const pSin = SinTildes(p);
+  const sObj = normalizarSilaba(silabaObjNorm);
+
+  // 1) Coincidencia exacta con la pista activa ofrecida por la máquina
+  if (ultimaPalabraPista && SinTildes(ultimaPalabraPista) === pSin && cumpleInicioSegunDificultad(ultimaPalabraPista, sObj)) {
+    return ultimaPalabraPista;
+  }
+  // 2) Coincidencia directa en el diccionario local (con tilde o sin tilde)
+  const local = buscarEnDiccionarioLocal(p);
+  if (local && cumpleInicioSegunDificultad(local, sObj)) {
+    return local;
+  }
+  // 3) Variante sin tilde en diccionario local si esa sí cumple la sílaba
+  if (diccionarioBasico[pSin] && cumpleInicioSegunDificultad(pSin, sObj)) {
+    return pSin;
+  }
+  if (setDiccionarioRAE && setDiccionarioRAE.has(pSin) && cumpleInicioSegunDificultad(pSin, sObj)) {
+    return pSin;
+  }
+  return null;
 }
 
 // ---------- RESUMIDOR ESTRICTO Y FILTRO ESPAÑOL ESTÁNDAR ----------
@@ -2551,7 +2603,7 @@ const MAPA_VOZ_EXACTO = {
 };
 
 function normalizarTokenVoz(token, silabaObjNorm) {
-  let limpio = (token || "").trim().toLowerCase().replace(/[.,!?;:¡¿"']/g, '');
+  let limpio = normalizarNFC(token).trim().toLowerCase().replace(/[.,!?;:¡¿"']/g, '');
   if (!limpio) return "";
   if (MAPA_VOZ_EXACTO[limpio]) {
     if (limpio === 'c' && silabaObjNorm === 'se') return 'se';
@@ -2854,28 +2906,48 @@ async function verificarPalabraEnServidor(palabra) {
   return false;
 }
 
-// ---------- Selección de la máquina (adaptada a Fácil / Normal / Difícil) ----------
+// ---------- Selección de la máquina (garantizando coherencia total con procesarEntrada) ----------
+function esCandidataCoherenteMaquina(p, prefijoNormalizado) {
+  if (!p || p.length < 3 || historialSinTildes.has(SinTildes(p))) return false;
+  if (!SOLO_LETRAS.test(p)) return false;
+  const silabas = silabear(p);
+  if (silabas.length < 2 || !cumpleInicioSegunDificultad(p, prefijoNormalizado, silabas)) return false;
+  // Verificar que la forma canónica que devolverá el validador al decirla el jugador TAMBIÉN cumple la sílaba
+  const canon = buscarEnDiccionarioLocal(p);
+  if (!canon) return false;
+  const silsCanon = silabear(canon);
+  if (silsCanon.length < 2 || !cumpleInicioSegunDificultad(canon, prefijoNormalizado, silsCanon)) return false;
+  // Si existe la variante sin tilde en el diccionario local, tampoco debe contradecir la sílaba
+  const canonSin = buscarEnDiccionarioLocal(SinTildes(p));
+  if (canonSin && !cumpleInicioSegunDificultad(canonSin, prefijoNormalizado)) return false;
+  return true;
+}
+
+function sinAmbiguedadTildeInicial(p) {
+  if (dificultadActual === 'facil') return true;
+  const s1 = silabear(p);
+  const s2 = silabear(SinTildes(p));
+  return s1.length > 0 && s2.length > 0 && normalizarSilaba(s1[0]) === normalizarSilaba(s2[0]);
+}
+
 async function obtenerPalabrasCandidatasMaquina(prefijoNormalizado) {
   await Promise.all([cargarDiccionarioBasico(), cargarDiccionarioRAE()]);
 
-  const basicas = arrayBasico.filter(p => {
-    if (p.length < 3 || historialSinTildes.has(SinTildes(p))) return false;
-    if (!SOLO_LETRAS.test(p)) return false;
-    const silabas = silabear(p);
-    return silabas.length >= 2 && cumpleInicioSegunDificultad(p, prefijoNormalizado, silabas);
-  });
-  if (basicas.length > 0) return basicas;
+  const basicas = arrayBasico.filter(p => esCandidataCoherenteMaquina(p, prefijoNormalizado));
+  if (basicas.length > 0) {
+    const clarasBasicas = basicas.filter(sinAmbiguedadTildeInicial);
+    return clarasBasicas.length > 0 ? clarasBasicas : basicas;
+  }
 
   if (arrayDiccionarioRAE) {
     const todas = arrayDiccionarioRAE.filter(p => {
-      if (p.length < 3 || historialSinTildes.has(SinTildes(p))) return false;
-      if (!SOLO_LETRAS.test(p)) return false;
       if (convertirPluralASingularLocal(p)) return false;
-      const silabas = silabear(p);
-      return silabas.length >= 2 && cumpleInicioSegunDificultad(p, prefijoNormalizado, silabas);
+      return esCandidataCoherenteMaquina(p, prefijoNormalizado);
     });
-    const comunes = todas.filter(p => p.length >= 4 && p.length <= 7);
-    return comunes.length > 0 ? comunes : todas;
+    const claras = todas.filter(sinAmbiguedadTildeInicial);
+    const pool = claras.length > 0 ? claras : todas;
+    const comunes = pool.filter(p => p.length >= 4 && p.length <= 7);
+    return comunes.length > 0 ? comunes : pool;
   }
   return [];
 }
@@ -2907,7 +2979,7 @@ async function elegirPalabraVerificadaMaquina(prefijoNormalizado) {
 
 // ---------- SILABEO ORTOGRÁFICO ESPAÑOL (AN-CLA, HOM-BRE, TO-RRE, CO-LLAR, PA-ÍS...) ----------
 function silabear(palabra) {
-  const p = (palabra || "").toLowerCase().trim();
+  const p = normalizarNFC(palabra).toLowerCase().trim();
   if (!p) return [];
 
   const isVocal = (c) => Boolean(c) && 'aeiouáéíóúü'.includes(c);
@@ -2991,8 +3063,54 @@ function actualizarInterfazTurno(htmlTexto, colorBg) {
 }
 
 function obtenerParticipanteActual() {
-  return participantes[turnoIndex] || { nombre: "Jugador 1", esMaquina: false, colorIdx: 0 };
+  return participantes[turnoIndex] || { nombre: "Jugador 1", esMaquina: false, colorIdx: 0, eliminado: false };
 }
+
+function obtenerParticipantesActivos() {
+  return participantes.filter(p => !p.eliminado);
+}
+
+function avanzarAlSiguienteActivo() {
+  if (participantes.length === 0) return;
+  for (let step = 0; step < participantes.length; step++) {
+    turnoIndex = (turnoIndex + 1) % participantes.length;
+    if (!participantes[turnoIndex].eliminado) return;
+  }
+}
+
+window.pausarPartidaPorVoz = function() {
+  if (!partidaActivaFlag || juegoTerminado || partidaPausada || window._anuncioPantallaCompletaActivo) return;
+  const idActual = partidaId;
+  partidaPausada = true;
+  pausarCronometro();
+  tocarSonidoFX('click');
+  const mp = document.getElementById('modal-pausa');
+  if (mp) mp.classList.remove('hidden');
+  micDeseado = true;
+  hablar("Partida en pausa. Di continuar partida o pulsa el botón cuando quieras seguir.", () => {
+    if (idActual !== partidaId || !partidaPausada) return;
+    micStatus.textContent = "⏸️ En pausa · 🎙️ Di «seguimos partida» para continuar";
+    arrancarRecon();
+  });
+};
+
+window.reanudarPartidaPausada = function() {
+  if (!partidaPausada || !partidaActivaFlag || juegoTerminado) return;
+  const idActual = partidaId;
+  partidaPausada = false;
+  tocarSonidoFX('click');
+  const mp = document.getElementById('modal-pausa');
+  if (mp) mp.classList.add('hidden');
+  const actual = obtenerParticipanteActual();
+  hablar("¡Seguimos! Turno de " + actual.nombre + ", empieza por " + silabaParaVoz(silabaObjetivo) + ".", () => {
+    if (idActual !== partidaId || partidaPausada) return;
+    enProceso = false;
+    mostrarTurnoHumano();
+    bloquearInputs(false);
+    if (!window.modoCocheActivo) reanudarCronometroTurno();
+    arrancarRecon();
+  });
+};
 
 function mostrarTurnoHumano() {
   const actual = obtenerParticipanteActual();
@@ -3057,6 +3175,11 @@ window.irAlMenuHome = function() {
   enProceso = false;
   partidaActivaFlag = false;
   juegoTerminado = false;
+  partidaPausada = false;
+  ultimaPalabraPista = "";
+  ultimaExplicacionPista = null;
+  const mpHome = document.getElementById('modal-pausa');
+  if (mpHome) mpHome.classList.add('hidden');
   esTurnoMaquina = false;
   detenerMicrofono();
   controlsContainer.classList.remove('hidden');
@@ -3076,8 +3199,14 @@ window.reiniciarMismaPartida = function() {
   controlsContainer.classList.remove('hidden');
   if (barraAccionesRapidas) barraAccionesRapidas.classList.remove('hidden');
   finJuegoBotones.classList.add('hidden');
+  participantes.forEach(p => { p.eliminado = false; });
   turnoIndex = 0;
   juegoTerminado = false;
+  partidaPausada = false;
+  ultimaPalabraPista = "";
+  ultimaExplicacionPista = null;
+  const mpRes = document.getElementById('modal-pausa');
+  if (mpRes) mpRes.classList.add('hidden');
   esTurnoMaquina = false;
   enProceso = false;
   contadorPalabras = 0;
@@ -3303,12 +3432,17 @@ window.pedirPista = async function() {
   let msgVoz = "";
   if (jugada && jugada.palabra) {
     const p = jugada.palabra;
-    const inicioPista = p.slice(0, Math.min(3, p.length)).toUpperCase();
+    ultimaPalabraPista = p;
+    ultimaExplicacionPista = jugada.explicacion || null;
+    const prefLen = Math.min(Math.max(1, p.length - 1), Math.max(3, silabaObjetivo.length));
+    const inicioPista = p.slice(0, prefLen).toUpperCase();
     const defPista = (jugada.explicacion && jugada.explicacion.texto) ? jugada.explicacion.texto : ("tiene " + p.length + " letras.");
     mostrarAlerta("💡 Pista: empieza por " + inicioPista + "… (" + p.length + " letras) — " + defPista, 6000);
     msgVoz = "Pista: una palabra de " + p.length + " letras que empieza por " + silabaParaVoz(silabaObjetivo) + ". " + defPista;
   } else {
-    mostrarAlerta("💡 No encuentro ninguna pista fácil para '" + silabaObjetivo.toUpperCase() + "'.");
+    ultimaPalabraPista = "";
+    ultimaExplicacionPista = null;
+    mostrarAlerta("💡 No encuentro ninguna pista para '" + silabaObjetivo.toUpperCase() + "'.");
     msgVoz = "Esta sílaba es muy difícil, no tengo ninguna pista disponible.";
   }
 
@@ -3371,6 +3505,8 @@ window.arranqueVinculado = function(jugarConMaquina, desdeDiario = false) {
   if (!desdeDiario) esRetoDiario = false;
   retoDiarioCompletadoEnPartida = false;
   pistasUsadasEnPartida = 0;
+  ultimaPalabraPista = "";
+  ultimaExplicacionPista = null;
   if (typeof window.actualizarUIModoCoche === 'function') window.actualizarUIModoCoche();
   window.cerrarPortada();
   tocarSonidoFX('click');
@@ -3390,10 +3526,10 @@ window.arranqueVinculado = function(jugarConMaquina, desdeDiario = false) {
   for (let i = 1; i <= window.numJugadores; i++) {
     const el = document.getElementById('input-nombre-' + i);
     const nom = (el && el.value.trim()) ? el.value.trim() : ("Jugador " + i);
-    participantes.push({ nombre: nom, esMaquina: false, colorIdx: i - 1 });
+    participantes.push({ nombre: nom, esMaquina: false, colorIdx: i - 1, eliminado: false });
   }
   if (conMaquina) {
-    participantes.push({ nombre: "Máquina", esMaquina: true, colorIdx: 4 });
+    participantes.push({ nombre: "Máquina", esMaquina: true, colorIdx: 4, eliminado: false });
   }
 
   partidaId++;
@@ -3435,6 +3571,8 @@ function iniciarJuegoTablero(esReinicio = false) {
   detenerCronometro(dificultadActual !== 'dificil');
   historialPalabras = [];
   historialSinTildes = new Set();
+  ultimaPalabraPista = "";
+  ultimaExplicacionPista = null;
   gameBoardList.innerHTML = '';
 
   let palabraInicial = palabrasArranque[Math.floor(Math.random() * palabrasArranque.length)];
@@ -3495,22 +3633,41 @@ async function juegaMaquina() {
   if (jugada && jugada.palabra) {
     await window.procesarEntrada(jugada.palabra, true);
   } else {
-    const humanos = participantes.filter(p => !p.esMaquina);
-    const tituloWin = humanos.length === 1
-      ? ("🎉 ¡Victoria de " + humanos[0].nombre + "!")
-      : "🎉 ¡Victoria de los jugadores!";
-    const vozWin = humanos.length === 1
-      ? ("¡Has ganado, " + humanos[0].nombre + "!")
-      : "¡Habéis ganado a la máquina!";
+    const activosAntes = obtenerParticipantesActivos();
+    if (activosAntes.length > 2) {
+      participantes[turnoIndex].eliminado = true;
+      const restantes = obtenerParticipantesActivos();
+      avanzarAlSiguienteActivo();
+      const sig = obtenerParticipanteActual();
+      tocarSonidoFX('victoria');
+      mostrarResumenFinUI("❌ Máquina eliminada", "Continúan " + restantes.length + " jugadores con '" + silabaObjetivo.toUpperCase() + "'", true);
+      hablar("¡No me quedan palabras por " + silabaParaVoz(silabaObjetivo) + "! Quedo eliminada. Continúan los jugadores: turno de " + sig.nombre + ".", () => {
+        if (idActual !== partidaId) return;
+        esTurnoMaquina = false;
+        enProceso = false;
+        mostrarTurnoHumano();
+        bloquearInputs(false);
+        if (!window.modoCocheActivo) iniciarCronometroTurno();
+        arrancarRecon();
+      });
+    } else {
+      const humanosActivos = activosAntes.filter(p => !p.esMaquina);
+      const tituloWin = humanosActivos.length === 1
+        ? ("🎉 ¡Victoria de " + humanosActivos[0].nombre + "!")
+        : "🎉 ¡Victoria de los jugadores!";
+      const vozWin = humanosActivos.length === 1
+        ? ("¡Has ganado, " + humanosActivos[0].nombre + "!")
+        : "¡Habéis ganado a la máquina!";
 
-    actualizarInterfazTurno("<span>" + escapeHtml(tituloWin) + "</span>", "bg-emerald-600");
-    tocarSonidoFX('victoria');
-    lanzarConfeti();
-    mostrarResumenFinUI(tituloWin, "Total: " + contadorPalabras + " palabras encadenadas", true);
-    hablar("¡No me quedan palabras que empiecen por " + silabaParaVoz(silabaObjetivo) + "! " + vozWin + " Di otra vez para jugar de nuevo.", () => {
-      if (idActual !== partidaId) return;
-      mostrarFinJuego();
-    });
+      actualizarInterfazTurno("<span>" + escapeHtml(tituloWin) + "</span>", "bg-emerald-600");
+      tocarSonidoFX('victoria');
+      lanzarConfeti();
+      mostrarResumenFinUI(tituloWin, "Total: " + contadorPalabras + " palabras encadenadas", true);
+      hablar("¡No me quedan palabras que empiecen por " + silabaParaVoz(silabaObjetivo) + "! " + vozWin + " Di otra vez para jugar de nuevo.", () => {
+        if (idActual !== partidaId) return;
+        mostrarFinJuego();
+      });
+    }
   }
 }
 
@@ -3522,15 +3679,50 @@ async function finalizarPorFalloHumano(motivo) {
   tocarSonidoFX('error');
 
   const perdedor = obtenerParticipanteActual();
-  const soloDosHumanos = !conMaquina && participantes.length === 2;
-  const ganaHumano = soloDosHumanos;
+  const activosAntes = obtenerParticipantesActivos();
+
+  // MODO ELIMINACIÓN: si quedan más de 2 participantes en juego, solo se elimina al que falla/se rinde
+  if (activosAntes.length > 2) {
+    perdedor.eliminado = true;
+    const restantes = obtenerParticipantesActivos();
+    avanzarAlSiguienteActivo();
+    const siguiente = obtenerParticipanteActual();
+
+    const motivoTxt = motivo === 'tiempo' ? "Tiempo agotado" : "Se rinde";
+    mostrarResumenFinUI("❌ " + perdedor.nombre + " eliminado", motivoTxt + " · Quedan " + restantes.length + " jugadores", false);
+    actualizarInterfazTurno("<span>❌ " + escapeHtml(perdedor.nombre) + " eliminado</span>", "bg-red-600");
+
+    const fraseElim = (motivo === 'tiempo'
+      ? ("¡Tiempo agotado! " + perdedor.nombre + " queda eliminado.")
+      : (perdedor.nombre + " se rinde y queda eliminado."))
+      + " Siguen " + restantes.length + " jugadores. Turno de " + siguiente.nombre + ", empieza por " + silabaParaVoz(silabaObjetivo) + ".";
+
+    hablar(fraseElim, () => {
+      if (idActual !== partidaId) return;
+      if (siguiente.esMaquina) {
+        esTurnoMaquina = true;
+        juegaMaquina();
+      } else {
+        esTurnoMaquina = false;
+        enProceso = false;
+        mostrarTurnoHumano();
+        bloquearInputs(false);
+        if (!window.modoCocheActivo) iniciarCronometroTurno();
+        arrancarRecon();
+      }
+    });
+    return;
+  }
+
+  // DUELO FINAL (quedan 2 o menos): el otro participante activo gana la partida
+  perdedor.eliminado = true;
+  const restantesFinal = obtenerParticipantesActivos();
+  const ganador = restantesFinal[0] || null;
+  const ganaHumano = Boolean(ganador && !ganador.esMaquina);
 
   let textoGanador = "";
-  if (conMaquina) {
-    textoGanador = "¡Gana la máquina!";
-  } else if (soloDosHumanos) {
-    const otro = participantes[1 - turnoIndex];
-    textoGanador = "¡Gana " + otro.nombre + "!";
+  if (ganador) {
+    textoGanador = ganador.esMaquina ? "¡Gana la máquina!" : ("¡Gana " + ganador.nombre + "!");
   } else {
     textoGanador = motivo === 'tiempo'
       ? ("¡Tiempo agotado para " + perdedor.nombre + "!")
@@ -3550,8 +3742,20 @@ async function finalizarPorFalloHumano(motivo) {
   hablar(fraseInicio, async () => {
     if (idActual !== partidaId) return;
     const prefijo = normalizarSilaba(silabaObjetivo);
-    const jugada = await elegirPalabraVerificadaMaquina(prefijo);
-    if (idActual !== partidaId) return;
+    let jugada = null;
+    if (ultimaPalabraPista && !historialSinTildes.has(SinTildes(ultimaPalabraPista)) && cumpleInicioSegunDificultad(ultimaPalabraPista, prefijo)) {
+      const expPista = ultimaExplicacionPista || await obtenerExplicacionPalabra(ultimaPalabraPista);
+      if (idActual !== partidaId) return;
+      if (expPista && expPista.tipo !== 'ninguno' && expPista.texto) {
+        jugada = { palabra: ultimaPalabraPista, explicacion: expPista };
+      }
+    }
+    if (!jugada) {
+      jugada = await elegirPalabraVerificadaMaquina(prefijo);
+      if (idActual !== partidaId) return;
+    }
+    ultimaPalabraPista = "";
+    ultimaExplicacionPista = null;
 
     if (jugada && jugada.palabra) {
       const elegida = jugada.palabra;
@@ -3657,6 +3861,14 @@ window.procesarEntrada = async function(texto, esMaquina = false) {
   bloquearInputs(true);
   textInput.value = "";
 
+  // Si el reconocimiento de voz añadió/quitó una tilde (ej. «quíaca» vs «quiaca»), comprobar la forma canónica antes de rechazar
+  if (!esMaquina && !cumpleInicioSegunDificultad(palabra, s2)) {
+    const formaAjustada = resolverFormaCanonicaParaSilaba(palabra, s2);
+    if (formaAjustada) {
+      palabra = formaAjustada;
+    }
+  }
+
   let silabasWord = silabear(palabra);
   let jugadaValida = false;
   let vozError = "";
@@ -3673,19 +3885,37 @@ window.procesarEntrada = async function(texto, esMaquina = false) {
     jugadaValida = true;
   } else {
     actualizarInterfazTurno("<span>🔎 Consultando diccionario...</span>", "bg-amber-600");
-    const formaValida = await verificarPalabraEnServidor(palabra);
-    if (idActual !== partidaId) return;
+    let formaValida = null;
+    if (ultimaPalabraPista && SinTildes(palabra) === SinTildes(ultimaPalabraPista) && cumpleInicioSegunDificultad(ultimaPalabraPista, s2)) {
+      formaValida = ultimaPalabraPista;
+    } else {
+      formaValida = await verificarPalabraEnServidor(palabra);
+      if (idActual !== partidaId) return;
+    }
 
     if (formaValida && typeof formaValida === 'string') {
+      // Si el diccionario devolvió una variante acentuada/no acentuada distinta, probar si la alternativa canónica sí encaja
+      if (!cumpleInicioSegunDificultad(formaValida, s2)) {
+        const altCanonica = resolverFormaCanonicaParaSilaba(formaValida, s2) || resolverFormaCanonicaParaSilaba(palabra, s2);
+        if (altCanonica) formaValida = altCanonica;
+      }
       const silabasForma = silabear(formaValida);
       if (!cumpleInicioSegunDificultad(formaValida, s2, silabasForma)) {
-        mostrarAlerta(palabra.toUpperCase() + " en singular es '" + formaValida.toUpperCase() + "' y no empieza por '" + silabaObjetivo.toUpperCase() + "'.");
-        vozError = palabraParaVoz(palabra) + ", en singular es " + palabraParaVoz(formaValida) + ", que empieza por " + silabaParaVoz(silabasForma[0]) + " y no por " + silabaParaVoz(silabaObjetivo) + ". Inténtalo otra vez.";
+        const esMismaRaiz = SinTildes(formaValida) === SinTildes(palabra);
+        if (esMismaRaiz) {
+          mostrarAlerta(formaValida.toUpperCase() + " ¡NO VALE! Empieza por '" + silabasForma[0].toUpperCase() + "', no por '" + silabaObjetivo.toUpperCase() + "'.");
+          vozError = palabraParaVoz(formaValida) + ", ¡no vale! Empieza por " + silabaParaVoz(silabasForma[0]) + " y no por " + silabaParaVoz(silabaObjetivo) + ". Inténtalo otra vez.";
+        } else {
+          mostrarAlerta(palabra.toUpperCase() + " en singular es '" + formaValida.toUpperCase() + "' y no empieza por '" + silabaObjetivo.toUpperCase() + "'.");
+          vozError = palabraParaVoz(palabra) + ", en singular es " + palabraParaVoz(formaValida) + ", que empieza por " + silabaParaVoz(silabasForma[0]) + " y no por " + silabaParaVoz(silabaObjetivo) + ". Inténtalo otra vez.";
+        }
       } else if (historialSinTildes.has(SinTildes(formaValida))) {
         mostrarAlerta("La palabra '" + formaValida + "' ya se ha usado.");
         vozError = "La palabra " + palabraParaVoz(formaValida) + " ya se ha usado. Prueba con otra.";
       } else {
-        const expVerificada = await obtenerExplicacionPalabra(formaValida);
+        let expVerificada = (ultimaPalabraPista && SinTildes(formaValida) === SinTildes(ultimaPalabraPista) && ultimaExplicacionPista)
+          ? ultimaExplicacionPista
+          : await obtenerExplicacionPalabra(formaValida);
         if (idActual !== partidaId) return;
         if (!expVerificada || expVerificada.tipo === 'ninguno' || !expVerificada.texto) {
           if (!navigator.onLine) {
@@ -3732,12 +3962,14 @@ window.procesarEntrada = async function(texto, esMaquina = false) {
   historialPalabras.push(palabra);
   historialSinTildes.add(SinTildes(palabra));
   silabaObjetivo = silabasWord[silabasWord.length - 1];
+  ultimaPalabraPista = "";
+  ultimaExplicacionPista = null;
 
   const autorEtiqueta = jugadorQueJugo.esMaquina ? "🤖 Máquina" : ("👤 " + jugadorQueJugo.nombre);
   agregarPalabraUI(palabra, silabasWord, false, jugadorQueJugo.colorIdx, etiquetaRecord, null, autorEtiqueta, prefijoMatchLen);
 
-  // Avanzar al siguiente participante en la rotación (humanos y máquina si está activada)
-  turnoIndex = (turnoIndex + 1) % participantes.length;
+  // Avanzar al siguiente participante activo en la rotación (saltando eliminados)
+  avanzarAlSiguienteActivo();
   const siguiente = obtenerParticipanteActual();
 
   if (siguiente.esMaquina) {
@@ -3788,6 +4020,7 @@ function uiMic(encendido) {
     if (micRingFx) micRingFx.classList.add('hidden');
   }
   if (!encendido) micStatus.textContent = "Micrófono apagado";
+  else if (partidaPausada) micStatus.textContent = "⏸️ En pausa · 🎙️ Di «seguimos partida» para continuar";
   else if (juegoTerminado) micStatus.textContent = "🎙️ Escuchando... (di «otra vez» para reiniciar)";
   else micStatus.textContent = "🎙️ Escuchando...";
 }
@@ -3796,6 +4029,17 @@ function procesarFraseVoz(rawInput) {
   if (!partidaActivaFlag || hablando || window._anuncioPantallaCompletaActivo || Date.now() < ignorarVozHasta) return;
   const alternativas = (rawInput || "").split('|').map(s => s.trim().toLowerCase()).filter(Boolean);
   if (alternativas.length === 0) return;
+
+  if (partidaPausada) {
+    for (const alt of alternativas) {
+      const altNorm = SinTildes(alt);
+      if (/\b(seguimos partida|continuar partida|reanudar partida|seguir partida|seguimos|continuar|reanudar|seguir|volvemos|vamos|dale)\b/.test(altNorm)) {
+        window.reanudarPartidaPausada();
+        return;
+      }
+    }
+    return;
+  }
 
   if (juegoTerminado) {
     for (const alt of alternativas) {
@@ -3808,6 +4052,14 @@ function procesarFraseVoz(rawInput) {
   }
 
   if (esTurnoMaquina || textInput.disabled || enProceso) return;
+
+  for (const alt of alternativas) {
+    const altNorm = SinTildes(alt);
+    if (/\b(para un momento|esperate|espera un momento|pausa|pausar|pausar partida|deten la partida|detener partida|para la partida|un momento)\b/.test(altNorm)) {
+      window.pausarPartidaPorVoz();
+      return;
+    }
+  }
 
   for (const alt of alternativas) {
     if (/^(otra vez|jugar otra vez)$/.test(alt)) {
@@ -3853,11 +4105,46 @@ function procesarFraseVoz(rawInput) {
   }
 
   let mejorPalabra = null;
-  for (const alt of alternativas) {
-    const primera = normalizarTokenVoz(alt.split(/\s+/)[0], sObj);
-    if (primera && SOLO_LETRAS.test(primera) && cumpleInicioSegunDificultad(primera, sObj)) {
-      mejorPalabra = primera;
-      break;
+
+  // 1) Priorizar coincidencia exacta (sin tildes ni espacios) con la pista activa (ej. «quía ca» / «quíaca» -> «quiaca»)
+  if (ultimaPalabraPista) {
+    const pistaSin = SinTildes(ultimaPalabraPista);
+    for (const alt of alternativas) {
+      const primera = normalizarTokenVoz(alt.split(/\s+/)[0], sObj);
+      const unida = normalizarNFC(alt).toLowerCase().replace(/[^a-záéíóúüñ]/g, '');
+      if (SinTildes(primera) === pistaSin || SinTildes(unida) === pistaSin) {
+        mejorPalabra = ultimaPalabraPista;
+        break;
+      }
+    }
+  }
+
+  // 2) Comprobar primera palabra y, si el reconocimiento partió la palabra en 2-3 trozos, comprobar también unida
+  if (!mejorPalabra) {
+    for (const alt of alternativas) {
+      const tokens = alt.split(/\s+/).filter(Boolean);
+      const primera = normalizarTokenVoz(tokens[0], sObj);
+      if (primera && SOLO_LETRAS.test(primera)) {
+        if (cumpleInicioSegunDificultad(primera, sObj)) {
+          mejorPalabra = primera;
+          break;
+        }
+        const canonPrimera = resolverFormaCanonicaParaSilaba(primera, sObj);
+        if (canonPrimera) {
+          mejorPalabra = canonPrimera;
+          break;
+        }
+      }
+      if (tokens.length >= 2 && tokens.length <= 3) {
+        const unida = normalizarNFC(tokens.join('')).toLowerCase().replace(/[^a-záéíóúüñ]/g, '');
+        if (unida.length >= 3 && unida.length <= 18) {
+          const canonUnida = resolverFormaCanonicaParaSilaba(unida, sObj);
+          if (canonUnida) {
+            mejorPalabra = canonUnida;
+            break;
+          }
+        }
+      }
     }
   }
 

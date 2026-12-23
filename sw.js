@@ -1,5 +1,5 @@
 // Red primero: así una actualización de index.html llega siempre; la caché solo sirve sin conexión.
-const C = 'encadenadas-v6';
+const C = 'encadenadas-v8';
 const ASSETS = ['./', 'index.html', 'manifest.json', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png'];
 self.addEventListener('install', e => e.waitUntil(
   caches.open(C).then(c => Promise.all(ASSETS.map(a => c.add(a).catch(() => {})))).then(() => self.skipWaiting())
