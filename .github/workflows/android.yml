@@ -77,7 +77,7 @@ jobs:
               'longor', 'gordi', 'bilbao', 'madrid', 'barcelona', 'sevilla', 'valencia',
               'zaragoza', 'málaga', 'malaga', 'murcia', 'vitoria', 'cádiz', 'cadiz',
               'españa', 'francia', 'italia', 'europa', 'américa', 'america', 'portugalete',
-              'baracaldo', 'ayocote', 'moliocos', 'túcumos', 'tucumos'
+              'baracaldo', 'ayocote', 'moliocos', 'túcumos', 'tucumos', 'quiaca', 'quíaca'
             ]);
             const wordsSet = new Set(extras);
 
@@ -444,7 +444,7 @@ jobs:
                               conn.setReadTimeout(4000);
                               conn.setInstanceFollowRedirects(true);
                               conn.setRequestProperty("Accept", "application/json");
-                              conn.setRequestProperty("User-Agent", "EncadenadasApp/1.4 (https://k4nt3r0.github.io; Android)");
+                              conn.setRequestProperty("User-Agent", "EncadenadasApp/1.6 (https://k4nt3r0.github.io; Android)");
                               status = conn.getResponseCode();
                               InputStream is = (status >= 200 && status < 400) ? conn.getInputStream() : conn.getErrorStream();
                               if (is != null) {
@@ -609,7 +609,7 @@ jobs:
           import os, re
 
           run_num = int(os.environ.get("RUN_NUMBER", "1"))
-          new_vc = 200 + run_num
+          new_vc = 300 + run_num
 
           root_gradle = "android/build.gradle"
           if os.path.exists(root_gradle):
@@ -631,7 +631,7 @@ jobs:
           with open(gradle_path, "r", encoding="utf-8") as f:
               gr = f.read()
           gr = re.sub(r"(?m)^([ \t]*versionCode[ \t]+)\d+$", rf"\g<1>{new_vc}", gr)
-          gr = re.sub(r'(?m)^([ \t]*versionName[ \t]+)"[^"]+"$', rf'\g<1>"1.4.{run_num}"', gr)
+          gr = re.sub(r'(?m)^([ \t]*versionName[ \t]+)"[^"]+"$', rf'\g<1>"1.6.{run_num}"', gr)
           gr = re.sub(r'(?m)^([ \t]*applicationId[ \t]*=?[ \t]*)"[^"]+"', r'\g<1>"com.k4nt3r0.encadenadas"', gr)
           gr = gr.replace("minifyEnabled false", "minifyEnabled true\n            shrinkResources true")
           gr = gr.replace("getDefaultProguardFile('proguard-android.txt')", "getDefaultProguardFile('proguard-android-optimize.txt')")
@@ -656,9 +656,10 @@ jobs:
           -keep class com.k4nt3r0.encadenadas.** { *; }
           -keep class com.getcapacitor.community.admob.** { *; }
           -keep class com.google.android.gms.ads.** { *; }
+          -keep class com.google.android.ump.** { *; }
           """
           with open("android/app/proguard-rules.pro", "a", encoding="utf-8") as f:
-              f.write("\n" + pg_rules.strip() + "\n")
+              f.write("\n" + "\n".join(line.strip() for line in pg_rules.splitlines()) + "\n")
 
           os.makedirs("android/app/src/main/res/raw", exist_ok=True)
           with open("android/app/src/main/res/raw/keep.xml", "w", encoding="utf-8") as f:
