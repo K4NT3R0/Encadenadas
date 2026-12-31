@@ -1,0 +1,6 @@
+<es-ES>
+Novedades en Encadenadas 1.7:
+• Mejora del espaciado y la interfaz en la zona inferior para una experiencia más cómoda y sin toques accidentales.
+• Optimización de la gestión de anuncios con consentimiento RGPD (UMP) y pausas más respetuosas entre partidas.
+• Coherencia total entre pistas, soluciones y reconocimiento de voz, y mejoras de estabilidad general.
+</es-ES>

@@ -31,9 +31,13 @@ window.addEventListener('DOMContentLoaded', function() {
   --wood-dark: #8b5523;
   --wood-deep: #4e2b10;
   --safe-top: max(env(safe-area-inset-top, 0px), 34px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --ad-banner-h: 0px;
+  --ad-extra-gap: 0px;
 }
 
-html, body { height: 100%; margin: 0; }
+html, body { height: 100%; margin: 0; box-sizing: border-box; }
+*, *::before, *::after { box-sizing: border-box; }
 
 body {
   font-family: 'Nunito', sans-serif;
@@ -43,6 +47,7 @@ body {
   touch-action: manipulation;
   height: 100vh;
   height: 100dvh;
+  padding-bottom: calc(var(--ad-banner-h) + var(--ad-extra-gap) + var(--safe-bottom));
 }
 
 input { -webkit-user-select: text; user-select: text; }
@@ -58,8 +63,9 @@ input { -webkit-user-select: text; user-select: text; }
   z-index: 70;
 }
 
-#modal-menu {
+#modal-menu, #modal-pausa {
   top: var(--safe-top);
+  bottom: calc(var(--ad-banner-h) + var(--ad-extra-gap) + var(--safe-bottom));
 }
 
 .fondo-cuaderno {
@@ -210,7 +216,7 @@ input { -webkit-user-select: text; user-select: text; }
 </div>
 
 <!-- PANTALLA DE PAUSA CON DESENFOQUE Y BOTÓN FLOTANTE CONTINUAR -->
-<div id="modal-pausa" role="dialog" aria-modal="true" aria-label="Partida en pausa" class="hidden fixed left-0 right-0 bottom-0 z-[65] bg-black/45 backdrop-blur-md flex flex-col items-center justify-center p-6 transition-opacity" style="top: var(--safe-top);">
+<div id="modal-pausa" role="dialog" aria-modal="true" aria-label="Partida en pausa" class="hidden fixed left-0 right-0 z-[65] bg-black/45 backdrop-blur-md flex flex-col items-center justify-center p-6 transition-opacity">
   <div class="flex flex-col items-center gap-4 max-w-xs w-full text-center">
     <div class="bg-[#4e2b10]/90 text-amber-200 font-black text-sm px-4 py-1.5 rounded-full border-2 border-amber-300/60 shadow-lg">
       ⏸️ PARTIDA EN PAUSA
@@ -225,7 +231,7 @@ input { -webkit-user-select: text; user-select: text; }
 </div>
 
 <!-- MENÚ PRINCIPAL -->
-<div id="modal-menu" role="dialog" aria-modal="true" aria-labelledby="titulo-menu" class="fixed left-0 right-0 bottom-0 z-50 bg-black/65 flex flex-col items-center justify-center p-3 backdrop-blur-sm transition-opacity">
+<div id="modal-menu" role="dialog" aria-modal="true" aria-labelledby="titulo-menu" class="fixed left-0 right-0 z-50 bg-black/65 flex flex-col items-center justify-center p-3 backdrop-blur-sm transition-opacity">
   <div class="madera-panel w-full max-w-sm max-h-full overflow-y-auto rounded-3xl p-4 flex flex-col items-center relative">
     <div class="remache absolute top-3 left-3"></div>
     <div class="remache absolute top-3 right-3"></div>
@@ -663,6 +669,7 @@ let enProceso = false;
 let juegoTerminado = false;
 let partidaPausada = false;
 let contadorPalabras = 0;
+window._getContadorPalabras = () => contadorPalabras;
 let recordPalabras = parseInt(localStorage.getItem('encadenadas_record') || '0', 10) || 0;
 let recordSuperadoEnPartida = false;
 let esRetoDiario = false;
@@ -4269,7 +4276,8 @@ function detenerMicrofono() {
 pedirWakeLock();
 </script>
 
-<!-- SCRIPT 3: CONEXIÓN BLINDADA GOOGLE ADMOB + CONSENTIMIENTO UMP (EEE/UK) -->
+<!-- SCRIPT 3: CONEXIÓN BLINDADA GOOGLE ADMOB (ANTI-TRÁFICO NO VÁLIDO + UMP) -->
+<script src="admob-config.js"></script>
 <script>
 (function initAdMob() {
   try {
@@ -4286,11 +4294,48 @@ pedirWakeLock();
       return Promise.reject('AdMob plugin no disponible');
     };
 
-    document.body.style.paddingBottom = '64px';
+    // IDs oficiales de prueba de Google AdMob (respaldo seguro si no hay configuracion de produccion)
+    const TEST_IDS = {
+      bannerId: 'ca-app-pub-3940256099942544/6300978111',
+      interstitialId: 'ca-app-pub-3940256099942544/1033173712',
+      rewardedId: 'ca-app-pub-3940256099942544/5224354917'
+    };
 
-    const BANNER_ID = 'ca-app-pub-6672720525194990/4222281539';
-    const INTERSTITIAL_ID = 'ca-app-pub-6672720525194990/1155079157';
+    // Lista preparada para registrar el ID de dispositivo de prueba en cuanto se desbloquee el panel de AdMob
+    const ADMOB_TEST_DEVICES = [];
+
+    const rawCfg = (window.ENCADENADAS_ADMOB_CONFIG && typeof window.ENCADENADAS_ADMOB_CONFIG === 'object')
+      ? window.ENCADENADAS_ADMOB_CONFIG
+      : {};
+    const IS_TESTING = (rawCfg.isTesting !== false);
+    const BANNER_ID = (!IS_TESTING && rawCfg.bannerId) ? rawCfg.bannerId : TEST_IDS.bannerId;
+    const INTERSTITIAL_ID = (!IS_TESTING && rawCfg.interstitialId) ? rawCfg.interstitialId : TEST_IDS.interstitialId;
+    const REWARDED_ID = (!IS_TESTING && rawCfg.rewardedId) ? rawCfg.rewardedId : TEST_IDS.rewardedId;
+    const TESTING_DEVICES = Array.from(new Set(
+      ADMOB_TEST_DEVICES.concat(Array.isArray(rawCfg.testingDevices) ? rawCfg.testingDevices : [])
+    ));
+
+    // Prevencion de clics accidentales: reserva altura real del banner + 16px de respiro + safe-area-inset-bottom
+    const BANNER_EXTRA_GAP_PX = 16;
+    function actualizarMargenBanner(alturaPx) {
+      const h = Math.max(60, Math.ceil(Number(alturaPx) || 64));
+      document.documentElement.style.setProperty('--ad-banner-h', h + 'px');
+      document.documentElement.style.setProperty('--ad-extra-gap', BANNER_EXTRA_GAP_PX + 'px');
+    }
+    actualizarMargenBanner(64);
+
+    // Flags estrictos de control anti-trafico no valido
+    const APP_START_TS = Date.now();
+    const TIEMPO_CORTESIA_INICIO_MS = 90000;   // 90 s sin intersticial tras arrancar
+    const COOLDOWN_INTERSTICIAL_MS = 240000;   // Minimo 4 minutos (240.000 ms) entre intersticiales
+
+    let admobInicializado = false;
+    let bannerCargado = false;
+    let bannerEnCurso = false;
     let interstitialReady = false;
+    let intersticialCargando = false;
+    let intersticialEnCurso = false;
+    let ultimoIntersticialTs = 0;
 
     async function solicitarConsentimientoUMP() {
       try {
@@ -4301,17 +4346,58 @@ pedirWakeLock();
       } catch (e) {}
     }
 
-    async function preloadInterstitial() {
+    async function cargarBannerUnaVez() {
+      if (bannerCargado || bannerEnCurso) return;
+      bannerEnCurso = true;
       try {
-        await callAdMob('prepareInterstitial', { adId: INTERSTITIAL_ID, isTesting: false });
+        const admob = cap.Plugins && cap.Plugins.AdMob;
+        if (admob && typeof admob.addListener === 'function') {
+          for (const ev of ['bannerAdSizeChanged', 'onBannerSizeChanged']) {
+            try {
+              await admob.addListener(ev, (info) => {
+                if (info && info.height && info.height > 0) {
+                  actualizarMargenBanner(info.height);
+                }
+              });
+            } catch (e) {}
+          }
+        }
+        await callAdMob('showBanner', {
+          adId: BANNER_ID,
+          adSize: 'ADAPTIVE_BANNER',
+          position: 'BOTTOM_CENTER',
+          margin: 0,
+          isTesting: IS_TESTING
+        });
+        bannerCargado = true;
+      } catch (e) {
+        // Sin reintentos en bucle para evitar solicitudes excesivas
+      } finally {
+        bannerEnCurso = false;
+      }
+    }
+
+    async function preloadInterstitial() {
+      if (interstitialReady || intersticialCargando || !admobInicializado) return;
+      intersticialCargando = true;
+      try {
+        await callAdMob('prepareInterstitial', {
+          adId: INTERSTITIAL_ID,
+          isTesting: IS_TESTING
+        });
         interstitialReady = true;
       } catch (e) {
         interstitialReady = false;
+      } finally {
+        intersticialCargando = false;
       }
     }
 
     async function showInterstitialThen(callback) {
-      if (window._anuncioPantallaCompletaActivo) return;
+      if (intersticialEnCurso || window._anuncioPantallaCompletaActivo) {
+        if (callback) callback();
+        return;
+      }
       if (!interstitialReady) {
         preloadInterstitial();
         if (typeof window.recuperarTrasAnuncio === 'function') window.recuperarTrasAnuncio();
@@ -4319,6 +4405,7 @@ pedirWakeLock();
         return;
       }
 
+      intersticialEnCurso = true;
       window._anuncioPantallaCompletaActivo = true;
       if (typeof window.pausarTodoParaAnuncio === 'function') {
         window.pausarTodoParaAnuncio();
@@ -4346,8 +4433,13 @@ pedirWakeLock();
         resuelto = true;
         limpiar();
         interstitialReady = false;
+        intersticialEnCurso = false;
         window._anuncioPantallaCompletaActivo = false;
-        preloadInterstitial();
+        if (anuncioMostrado) {
+          ultimoIntersticialTs = Date.now();
+        }
+        // Precarga diferida para no disparar peticiones inmediatas en cadena
+        setTimeout(preloadInterstitial, 15000);
 
         if (typeof window.recuperarTrasAnuncio === 'function') {
           window.recuperarTrasAnuncio();
@@ -4378,6 +4470,7 @@ pedirWakeLock();
             try {
               listeners.push(await admob.addListener(ev, () => {
                 anuncioMostrado = true;
+                ultimoIntersticialTs = Date.now();
                 clearTimeout(safetyTimer);
               }));
             } catch (e) {}
@@ -4403,33 +4496,49 @@ pedirWakeLock();
     }
 
     window.addEventListener('load', async () => {
+      if (admobInicializado) return;
       try {
-        await callAdMob('initialize', { initializeForTesting: false });
+        // 1) Consentimiento RGPD (UMP) ANTES de inicializar o cargar cualquier anuncio
         await solicitarConsentimientoUMP();
-        await callAdMob('showBanner', {
-          adId: BANNER_ID,
-          adSize: 'ADAPTIVE_BANNER',
-          position: 'BOTTOM_CENTER',
-          margin: 0,
-          isTesting: false
+        // 2) Inicializar AdMob con testingDevices preparado
+        await callAdMob('initialize', {
+          initializeForTesting: IS_TESTING,
+          testingDevices: TESTING_DEVICES
         });
-        await preloadInterstitial();
+        admobInicializado = true;
+        // 3) Cargar banner UNA sola vez por sesion
+        await cargarBannerUnaVez();
+        // 4) Precarga diferida del intersticial (sin disparar al arrancar)
+        setTimeout(preloadInterstitial, 12000);
       } catch (e) {}
     });
 
-    let ultimoIntersticialTs = 0;
-    const COOLDOWN_INTERSTICIAL_MS = 90000;
-
+    // Intersticial UNICAMENTE al pulsar "Otra vez" tras finalizar una partida con interaccion real,
+    // respetando cortesia inicial (90s), cooldown estricto de 4 minutos (240.000 ms), bloqueo anti-doble disparo y Modo Coche.
     const origReiniciar = window.reiniciarMismaPartida;
     window.reiniciarMismaPartida = function() {
       const ahora = Date.now();
-      if (window.modoCocheActivo || (ahora - ultimoIntersticialTs) < COOLDOWN_INTERSTICIAL_MS) {
+      const palabrasJugadas = (typeof window._getContadorPalabras === 'function') ? window._getContadorPalabras() : 0;
+      const enCortesia = (ahora - APP_START_TS) < TIEMPO_CORTESIA_INICIO_MS;
+      const enCooldown = ultimoIntersticialTs > 0 && (ahora - ultimoIntersticialTs) < COOLDOWN_INTERSTICIAL_MS;
+
+      if (
+        intersticialEnCurso ||
+        window._anuncioPantallaCompletaActivo ||
+        window.modoCocheActivo ||
+        enCortesia ||
+        enCooldown ||
+        palabrasJugadas < 2 ||
+        !interstitialReady
+      ) {
         origReiniciar();
         return;
       }
-      ultimoIntersticialTs = ahora;
       showInterstitialThen(() => origReiniciar());
     };
+
+    // Referencia preparada para futuros bonificados si se incorporan
+    window._ENCADENADAS_ADMOB_INFO = { isTesting: IS_TESTING, rewardedId: REWARDED_ID };
   } catch (e) {}
 })();
 </script>
